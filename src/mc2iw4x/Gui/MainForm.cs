@@ -131,7 +131,7 @@ namespace Mc2Iw4x.Gui
             y = AddLabeledRow(leftScroll, "Biome Tint:", _cmbBiome, y);
 
             _cmbWeather.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbWeather.Items.AddRange(new object[] { "Snow (Derail)", "Clear Day", "Overcast Fog", "None (No FX/Fog)" });
+            _cmbWeather.Items.AddRange(new object[] { "Snow (Derail)", "Rain (Underpass)", "Overcast Fog", "Clear Day", "Indoor / Dungeon", "None (No FX/Fog)" });
             StyleControl(_cmbWeather);
             y = AddLabeledRow(leftScroll, "Weather / FX:", _cmbWeather, y);
 

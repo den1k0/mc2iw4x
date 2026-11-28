@@ -106,14 +106,22 @@ namespace Mc2Iw4x.Geometry
         public static bool IsSignOrBanner(string n) => n.Contains("_sign") || n.Contains("_banner");
 
         public static bool IsCrossPlant(string n) =>
-            n == "minecraft:short_grass" || n == "minecraft:grass" || n == "minecraft:fern" || n == "minecraft:large_fern" ||
+            n == "minecraft:short_grass" || n == "minecraft:grass" || n == "minecraft:tall_grass" ||
+            n == "minecraft:fern" || n == "minecraft:large_fern" ||
             n == "minecraft:poppy" || n == "minecraft:dandelion" || n.EndsWith("_tulip") ||
             n == "minecraft:oxeye_daisy" || n == "minecraft:sweet_berry_bush" || n == "minecraft:cobweb" ||
             n == "minecraft:hanging_roots" || n == "minecraft:spore_blossom" || n == "minecraft:pointed_dripstone" ||
-            n == "minecraft:amethyst_cluster" || n == "minecraft:fire" || n == "minecraft:soul_fire" ||
-            n == "minecraft:potted_dead_bush" || n == "minecraft:flower_pot" || n == "minecraft:dead_bush" ||
-            n == "minecraft:cornflower" || n == "minecraft:blue_orchid" || n == "minecraft:allium" ||
-            n == "minecraft:azure_bluet" || n == "minecraft:lily_of_the_valley" || n == "minecraft:wither_rose" ||
+            n == "minecraft:amethyst_cluster" || n.EndsWith("_amethyst_bud") ||
+            n == "minecraft:fire" || n == "minecraft:soul_fire" ||
+            n == "minecraft:flower_pot" || n.StartsWith("minecraft:potted_") ||
+            n == "minecraft:dead_bush" || n == "minecraft:cornflower" || n == "minecraft:blue_orchid" ||
+            n == "minecraft:allium" || n == "minecraft:azure_bluet" || n == "minecraft:lily_of_the_valley" ||
+            n == "minecraft:wither_rose" || n == "minecraft:torchflower" || n == "minecraft:sunflower" ||
+            n == "minecraft:lilac" || n == "minecraft:rose_bush" || n == "minecraft:peony" || n == "minecraft:pitcher_plant" ||
+            n == "minecraft:sugar_cane" || n == "minecraft:seagrass" || n == "minecraft:tall_seagrass" ||
+            n == "minecraft:kelp" || n == "minecraft:kelp_plant" || n == "minecraft:cave_vines" || n == "minecraft:cave_vines_plant" ||
+            n == "minecraft:wheat" || n == "minecraft:carrots" || n == "minecraft:potatoes" || n == "minecraft:beetroots" || n == "minecraft:nether_wart" ||
+            n == "minecraft:pale_hanging_moss" || n == "minecraft:big_dripleaf" || n == "minecraft:small_dripleaf" ||
             n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") ||
             n == "minecraft:crimson_roots" || n == "minecraft:warped_roots" || n == "minecraft:nether_sprouts" ||
             n == "minecraft:weeping_vines" || n == "minecraft:weeping_vines_plant" ||
@@ -121,9 +129,9 @@ namespace Mc2Iw4x.Geometry
             (n.EndsWith("_coral") && !n.EndsWith("_coral_block")) || n.EndsWith("_coral_fan") || n.EndsWith("_coral_wall_fan");
 
         public static bool IsTorchOrSmall(string n) =>
-            n.Contains("torch") || n == "minecraft:candle" || n == "minecraft:lever" ||
+            n.Contains("torch") || n == "minecraft:candle" || n.EndsWith("_candle") || n == "minecraft:lever" ||
             n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || n.Contains("_head") ||
-            n.EndsWith("_pressure_plate");
+            n.EndsWith("_pressure_plate") || n == "minecraft:sea_pickle" || n == "minecraft:heavy_core";
 
         public static bool IsMicroBlock(string n) =>
             n == "minecraft:chain" || n == "minecraft:iron_chain" || n == "minecraft:lantern" || n == "minecraft:soul_lantern" ||
@@ -135,9 +143,13 @@ namespace Mc2Iw4x.Geometry
             n == "minecraft:hopper" || n == "minecraft:lectern" || n == "minecraft:stonecutter" ||
             n == "minecraft:bell" || n == "minecraft:grindstone" || n == "minecraft:decorated_pot" ||
             n == "minecraft:piston_head" || n == "minecraft:chest" || n == "minecraft:trapped_chest" ||
-            n == "minecraft:ender_chest" || n == "minecraft:scaffolding";
+            n == "minecraft:ender_chest" || n == "minecraft:scaffolding" ||
+            n == "minecraft:enchanting_table" || n == "minecraft:brewing_stand" || n == "minecraft:end_portal_frame" ||
+            n == "minecraft:cake" || n == "minecraft:farmland" || n == "minecraft:cactus" || n == "minecraft:bamboo" ||
+            n == "minecraft:azalea" || n == "minecraft:flowering_azalea" ||
+            n == "minecraft:sculk_sensor" || n == "minecraft:calibrated_sculk_sensor" || n == "minecraft:sculk_shrieker";
 
-        public static bool IsGlassOrIce(string n) => n.Contains("glass") || n == "minecraft:ice" || n == "minecraft:slime_block" || n == "minecraft:honey_block" || n == "minecraft:beacon";
+        public static bool IsGlassOrIce(string n) => n.Contains("glass") || n == "minecraft:ice" || n == "minecraft:slime_block" || n == "minecraft:honey_block" || n == "minecraft:beacon" || n.Contains("copper_grate");
 
         public static bool IsFullOpaqueCube(BlockState bs)
         {
@@ -302,11 +314,61 @@ namespace Mc2Iw4x.Geometry
 
             string n = bs.Name.StartsWith("minecraft:") ? bs.Name.Substring(10) : bs.Name;
             if (n.StartsWith("waxed_")) n = n.Substring(6);
+            if (n.StartsWith("infested_")) n = n.Substring(9);
+
+            // Potted plants (any minecraft:potted_*!)
+            if (n.StartsWith("potted_"))
+            {
+                if (face == 5)
+                {
+                    isTrans = true; isDouble = true;
+                    string plant = n.Substring(7);
+                    return _texLoader.ContainsKey(plant) ? plant : "poppy";
+                }
+                return "flower_pot";
+            }
 
             if (n == "lava") { isGlossy = true; return "lava_still"; }
             if (n == "crimson_nylium") return (face == 0) ? "crimson_nylium" : (face == 1 ? "netherrack" : "crimson_nylium_side");
             if (n == "warped_nylium") return (face == 0) ? "warped_nylium" : (face == 1 ? "netherrack" : "warped_nylium_side");
             if (n == "blackstone") return (face <= 1) ? "blackstone_top" : "blackstone";
+            if (n == "basalt" || n == "polished_basalt") return (face <= 1) ? (n + "_top") : (n + "_side");
+            if (n == "deepslate") return (face <= 1) ? "deepslate_top" : "deepslate";
+            if (n == "reinforced_deepslate") return (face == 0) ? "reinforced_deepslate_top" : (face == 1 ? "reinforced_deepslate_bottom" : "reinforced_deepslate_side");
+            if (n == "ancient_debris") return (face <= 1) ? "ancient_debris_top" : "ancient_debris_side";
+            if (n == "lodestone") return (face <= 1) ? "lodestone_top" : "lodestone_side";
+            if (n == "respawn_anchor") return (face == 0) ? "respawn_anchor_top" : (face == 1 ? "respawn_anchor_bottom" : "respawn_anchor_side0");
+            if (n == "sculk_catalyst") return (face == 0) ? "sculk_catalyst_top" : (face == 1 ? "sculk_catalyst_bottom" : "sculk_catalyst_side");
+            if (n == "sculk_shrieker") return (face == 0) ? "sculk_shrieker_top" : (face == 1 ? "sculk_shrieker_bottom" : "sculk_shrieker_side");
+            if (n == "sculk_sensor" || n == "calibrated_sculk_sensor") return (face == 0) ? "sculk_sensor_top" : (face == 1 ? "sculk_sensor_bottom" : "sculk_sensor_side");
+            if (n == "enchanting_table") return (face == 0) ? "enchanting_table_top" : (face == 1 ? "enchanting_table_bottom" : "enchanting_table_side");
+            if (n == "end_portal_frame") return (face == 0) ? "end_portal_frame_top" : (face == 1 ? "end_stone" : "end_portal_frame_side");
+            if (n == "brewing_stand") { if (face == 5) { isTrans = true; isDouble = true; return "brewing_stand"; } return "brewing_stand_base"; }
+            if (n == "melon") return (face <= 1) ? "melon_top" : "melon_side";
+            if (n == "cactus") return (face == 0) ? "cactus_top" : (face == 1 ? "cactus_bottom" : "cactus_side");
+            if (n == "cake") return (face == 0) ? "cake_top" : (face == 1 ? "cake_bottom" : "cake_side");
+            if (n == "farmland") return (face == 0) ? "farmland_moist" : "dirt";
+            if (n == "beehive" || n == "bee_nest") return (face <= 1) ? (n + "_top") : (face == 2 ? (n + "_front") : (n + "_side"));
+            if (n == "crafter") return (face == 0) ? "crafter_top" : (face == 1 ? "crafter_bottom" : (face == 2 ? "crafter_south" : "crafter_east"));
+            if (n == "ochre_froglight" || n == "verdant_froglight" || n == "pearlescent_froglight") return (face <= 1) ? (n + "_top") : (n + "_side");
+            if (n == "quartz_block" || n == "smooth_quartz") return (face == 0) ? "quartz_block_top" : (face == 1 ? "quartz_block_bottom" : "quartz_block_side");
+            if (n == "chiseled_quartz_block") return (face <= 1) ? "chiseled_quartz_block_top" : "chiseled_quartz_block";
+            if (n == "muddy_mangrove_roots") return (face <= 1) ? "muddy_mangrove_roots_top" : "muddy_mangrove_roots_side";
+            if (n == "mangrove_roots") { isTrans = true; isDouble = true; return (face <= 1) ? "mangrove_roots_top" : "mangrove_roots_side"; }
+            if (n == "creaking_heart") return (face <= 1) ? "creaking_heart_top" : "creaking_heart";
+            if (n == "chiseled_tuff" || n == "chiseled_tuff_bricks") return (face <= 1) ? (n + "_top") : n;
+            if (n == "bamboo_block" || n == "stripped_bamboo_block") return (face <= 1) ? (n + "_top") : n;
+            if (n == "bamboo") return "bamboo_stalk";
+            if (n.Contains("copper_grate")) { isTrans = true; isDouble = true; isGlossy = true; return _texLoader.ContainsKey(n) ? n : "copper_grate"; }
+            if (n.Contains("copper_bulb")) { isGlossy = true; string cn = bs.Lit ? (n + "_lit") : n; return _texLoader.ContainsKey(cn) ? cn : n; }
+            if (n == "crimson_stem" || n == "warped_stem" || n == "stripped_crimson_stem" || n == "stripped_warped_stem")
+            {
+                string ax = string.IsNullOrEmpty(bs.Axis) ? "y" : bs.Axis;
+                bool isEnd = (ax == "y" && face <= 1) || (ax == "x" && (face == 2 || face == 3)) || (ax == "z" && (face == 4 || face == 5));
+                return isEnd ? (n + "_top") : n;
+            }
+            if (n == "crimson_hyphae" || n == "warped_hyphae" || n == "stripped_crimson_hyphae" || n == "stripped_warped_hyphae")
+                return n.Replace("_hyphae", "_stem");
             if (n == "sculk_vein") { isTrans = true; isDouble = true; return "sculk_vein"; }
             if (n == "moss_carpet") return "moss_block";
             if (n == "pale_moss_carpet") return _texLoader.ContainsKey("pale_moss_block") ? "pale_moss_block" : "moss_block";
@@ -317,15 +379,35 @@ namespace Mc2Iw4x.Geometry
                 return _texLoader.ContainsKey(fanTex) ? fanTex : "dead_bubble_coral_fan";
             }
             if ((n.EndsWith("_coral") && !n.EndsWith("_coral_block")) || n.EndsWith("_coral_fan") ||
-                n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") ||
+                n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") || n.EndsWith("_amethyst_bud") ||
                 n == "crimson_roots" || n == "warped_roots" || n == "nether_sprouts" ||
                 n == "weeping_vines" || n == "weeping_vines_plant" || n == "twisting_vines" || n == "twisting_vines_plant" ||
-                n == "wither_rose" || n == "soul_fire")
+                n == "wither_rose" || n == "soul_fire" || n == "torchflower" || n == "pale_hanging_moss" ||
+                n == "sugar_cane" || n == "seagrass" || n == "tall_seagrass" || n == "kelp" || n == "kelp_plant" ||
+                n == "cave_vines" || n == "cave_vines_plant" || n == "tall_grass" || n == "sunflower" ||
+                n == "lilac" || n == "rose_bush" || n == "peony" || n == "wheat" || n == "carrots" || n == "potatoes" || n == "beetroots" || n == "nether_wart")
             {
                 isTrans = true; isDouble = true;
                 if (n == "soul_fire") return "soul_fire_0";
+                if (n == "tall_grass" || n == "lilac" || n == "rose_bush" || n == "peony" || n == "tall_seagrass")
+                {
+                    string h = (bs.Half == "upper") ? "_top" : "_bottom";
+                    if (n == "tall_grass") { applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; }
+                    if (_texLoader.ContainsKey(n + h)) return n + h;
+                }
+                if (n == "sunflower") return (bs.Half == "upper") ? "sunflower_front" : "sunflower_bottom";
+                if (n == "wheat") return "wheat_stage7";
+                if (n == "carrots") return "carrots_stage3";
+                if (n == "potatoes") return "potatoes_stage3";
+                if (n == "beetroots") return "beetroots_stage3";
+                if (n == "nether_wart") return "nether_wart_stage2";
+                if (n == "sugar_cane") { applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return "sugar_cane"; }
                 return _texLoader.ContainsKey(n) ? n : "crimson_fungus";
             }
+            if (n == "azalea" || n == "flowering_azalea") return (face == 0) ? (n + "_top") : (n + "_side");
+            if (n == "sea_pickle") return "sea_pickle";
+            if (n.EndsWith("_shulker_box") || n == "shulker_box") return _texLoader.ContainsKey(n) ? n : "shulker_box";
+            if (n.EndsWith("_candle")) return _texLoader.ContainsKey(n) ? n : "candle";
             if (n.EndsWith("_pressure_plate"))
             {
                 string mat = n.Substring(0, n.Length - 15);
@@ -354,6 +436,7 @@ namespace Mc2Iw4x.Geometry
             if (n == "water") { isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 175; return "water_still"; }
 
             if (n == "glass" || n == "glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return "glass"; }
+            if (n == "tinted_glass") { isTrans = true; isDouble = true; isGlossy = true; alphaOverride = 200; return _texLoader.ContainsKey("tinted_glass") ? "tinted_glass" : "glass"; }
             if (n == "white_stained_glass" || n == "white_stained_glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return "white_stained_glass"; }
             if (n.EndsWith("_stained_glass") || n.EndsWith("_stained_glass_pane"))
             {
@@ -467,7 +550,7 @@ namespace Mc2Iw4x.Geometry
             if (n == "daylight_detector") return (face == 0) ? "daylight_detector_top" : "daylight_detector_side";
             if (n == "anvil" || n == "chipped_anvil" || n == "damaged_anvil") return (face == 0) ? (n + "_top") : "anvil";
             if (n == "hopper") return (face == 0) ? "hopper_top" : "hopper_outside";
-            if (n == "cauldron" || n == "water_cauldron") return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
+            if (n.EndsWith("cauldron")) return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
             if (n == "lectern") return (face == 0) ? "lectern_top" : "lectern_sides";
             if (n == "stonecutter") { if (face == 5) { isTrans = true; isDouble = true; return "stonecutter_saw"; } return (face == 0) ? "stonecutter_top" : (face == 1 ? "stonecutter_bottom" : "stonecutter_side"); }
             if (n == "grindstone") return "grindstone_side";
@@ -522,9 +605,10 @@ namespace Mc2Iw4x.Geometry
                 else if (b.EndsWith("_fence")) b = b.Substring(0, b.Length - 6);
 
                 string[] tries = {
-                    b, b + "s", b + "_planks", b + "_block",
+                    b, b + "s", b + "_planks", b + "_block", b + "_block_side", b + "_block_top",
                     b.Replace("brick", "bricks"), b.Replace("tile", "tiles"),
-                    b.Replace("smooth_", ""), b + "_top", b + "_side"
+                    b.Replace("smooth_", ""), b.Replace("smooth_", "") + "_block_top",
+                    b + "_top", b + "_side"
                 };
                 foreach (string cand in tries)
                     if (_texLoader.ContainsKey(cand)) return cand;
@@ -533,6 +617,11 @@ namespace Mc2Iw4x.Geometry
             if (_texLoader.ContainsKey(n)) return n;
             if (_texLoader.ContainsKey(n + "_top")) return n + "_top";
             if (_texLoader.ContainsKey(n + "_side")) return n + "_side";
+            if (_texLoader.ContainsKey(n + "_front")) return n + "_front";
+            if (_texLoader.ContainsKey(n + "_still")) return n + "_still";
+            if (_texLoader.ContainsKey(n + "_0")) return n + "_0";
+            if (_texLoader.ContainsKey(n + "s")) return n + "s";
+            if (n.EndsWith("_block") && _texLoader.ContainsKey(n.Substring(0, n.Length - 6))) return n.Substring(0, n.Length - 6);
             return "stone";
         }
 

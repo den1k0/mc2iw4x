@@ -160,7 +160,7 @@ Options:
   --nbt-dir <dir>          Directory containing .nbt files referenced by --mcfunction
   --scale <units>          IW4 units per Minecraft block (default: 36)
   --biome <preset>         Snowy Taiga | Plains | Forest | Desert | Jungle
-  --weather <preset>       ""Snow (Derail)"" | ""Clear Day"" | ""Overcast Fog"" | ""None (No FX/Fog)""
+  --weather <preset>       ""Snow (Derail)"" | ""Rain (Underpass)"" | ""Overcast Fog"" | ""Clear Day"" | ""Indoor / Dungeon"" | ""None (No FX/Fog)""
   --mirror-x               Mirror map horizontally along X axis
   --no-compile             Generate IW4x source files and .iwd without invoking ZoneBuilder
   --keep-temp              Keep temporary mods/<map>_src and userraw/dump folders after compile

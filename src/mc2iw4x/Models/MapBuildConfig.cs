@@ -31,10 +31,11 @@ namespace Mc2Iw4x.Models
 
         // Visual & atmosphere presets
         public string BiomePreset { get; set; } = "Snowy Taiga"; // Snowy Taiga, Plains, Forest, Desert, Jungle
-        public string WeatherPreset { get; set; } = "Snow (Derail)"; // Snow (Derail), Clear Day, Overcast Fog, Dusk
+        public string WeatherPreset { get; set; } = "Snow (Derail)"; // Snow (Derail), Rain (Underpass), Overcast Fog, Clear Day, Indoor / Dungeon, None (No FX/Fog)
         public string SkyImage { get; set; } = "sky_sp_cliffhanger_ft";
         public string AmbientSound { get; set; } = "ambient_mp_snow";
         public bool EnableSnowFx { get; set; } = true;
+        public bool EnableRainFx { get; set; } = false;
         public bool EnableFog { get; set; } = true;
         public float FogStart { get; set; } = 950f;
         public float FogHalfDist { get; set; } = 5000f;
@@ -104,30 +105,52 @@ namespace Mc2Iw4x.Models
                     SkyImage = "sky_sp_cliffhanger_ft";
                     AmbientSound = "ambient_mp_snow";
                     EnableSnowFx = true;
+                    EnableRainFx = false;
                     EnableFog = true;
                     FogStart = 950f; FogHalfDist = 5000f;
                     FogR = 0.86f; FogG = 0.90f; FogB = 0.96f; FogMaxOpacity = 0.14f;
+                    break;
+                case "Rain (Underpass)":
+                    SkyImage = "sky_sp_cliffhanger_ft";
+                    AmbientSound = "ambient_mp_rain";
+                    EnableSnowFx = false;
+                    EnableRainFx = true;
+                    EnableFog = true;
+                    FogStart = 700f; FogHalfDist = 3800f;
+                    FogR = 0.56f; FogG = 0.62f; FogB = 0.70f; FogMaxOpacity = 0.22f;
                     break;
                 case "Clear Day":
                     SkyImage = "sky_mp_bailout_ft";
                     AmbientSound = "";
                     EnableSnowFx = false;
+                    EnableRainFx = false;
                     EnableFog = true;
                     FogStart = 1800f; FogHalfDist = 8000f;
                     FogR = 0.78f; FogG = 0.86f; FogB = 0.95f; FogMaxOpacity = 0.08f;
                     break;
                 case "Overcast Fog":
                     SkyImage = "sky_sp_cliffhanger_ft";
-                    AmbientSound = "ambient_mp_snow";
+                    AmbientSound = "";
                     EnableSnowFx = false;
+                    EnableRainFx = false;
                     EnableFog = true;
                     FogStart = 650f; FogHalfDist = 3500f;
-                    FogR = 0.76f; FogG = 0.80f; FogB = 0.84f; FogMaxOpacity = 0.25f;
+                    FogR = 0.72f; FogG = 0.76f; FogB = 0.82f; FogMaxOpacity = 0.22f;
+                    break;
+                case "Indoor / Dungeon":
+                    SkyImage = "sky_sp_cliffhanger_ft";
+                    AmbientSound = "";
+                    EnableSnowFx = false;
+                    EnableRainFx = false;
+                    EnableFog = true;
+                    FogStart = 450f; FogHalfDist = 2600f;
+                    FogR = 0.14f; FogG = 0.12f; FogB = 0.16f; FogMaxOpacity = 0.20f;
                     break;
                 case "None (No FX/Fog)":
                     SkyImage = "sky_mp_bailout_ft";
                     AmbientSound = "";
                     EnableSnowFx = false;
+                    EnableRainFx = false;
                     EnableFog = false;
                     break;
             }

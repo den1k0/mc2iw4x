@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Mc2Iw4x.Geometry;
 using Mc2Iw4x.Models;
 using Mc2Iw4x.Textures;
@@ -23,17 +24,19 @@ namespace Mc2Iw4x.Iw4x
             string userMapDir = Path.Combine(cfg.Iw4xDir, "usermaps", mapName);
             string dumpDir = Path.Combine(cfg.Iw4xDir, "userraw", "dump", cfg.TemplateZone);
             string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
+            string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");
+            bool isIndoor = cfg.WeatherPreset == "Indoor / Dungeon" || MinimapRenderer.DetectEnclosedRoof(vol);
 
             if (!Directory.Exists(dumpDir))
                 throw new DirectoryNotFoundException($"Template zone dump not found: {dumpDir}");
 
             if (Directory.Exists(modSrc)) Directory.Delete(modSrc, true);
-            foreach (var d in new[] { "clipmap","comworld","fx/snow","fx/misc","fxworld","gameworld","gfxworld","images","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","vision","techsets","techniques","vs","ps","decl" })
+            foreach (var d in new[] { "clipmap","comworld","fx/snow","fx/weather","fx/misc","fxworld","gameworld","gfxworld","images","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","vision","techsets","techniques","vs","ps","decl" })
                 Directory.CreateDirectory(Path.Combine(modSrc, d));
             Directory.CreateDirectory(zoneSource);
             Directory.CreateDirectory(userMapDir);
 
-            // 1. Copy snow FX shaders/assets from mp_derail dump if snow FX enabled
+            // 1. Copy snow or rain FX shaders/assets from stock zone dump if enabled
             if (cfg.EnableSnowFx && Directory.Exists(derailDump))
             {
                 foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
@@ -51,6 +54,47 @@ namespace Mc2Iw4x.Iw4x
                 {
                     string mf = Path.Combine(derailDump, "materials", sm + ".iw4x.json");
                     if (File.Exists(mf)) File.Copy(mf, Path.Combine(modSrc, "materials", sm + ".iw4x.json"), true);
+                }
+            }
+            if (cfg.EnableRainFx && Directory.Exists(underpassDump))
+            {
+                foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
+                {
+                    string src = Path.Combine(underpassDump, folder), dst = Path.Combine(modSrc, folder);
+                    if (Directory.Exists(src))
+                        foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
+                }
+                string noEff = Path.Combine(underpassDump, "fx", "misc", "no_effect.iw4x.json");
+                if (File.Exists(noEff)) File.Copy(noEff, Path.Combine(modSrc, "fx", "misc", "no_effect.iw4x.json"), true);
+
+                var fxQueue = new Queue<string>();
+                var fxCopied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                fxQueue.Enqueue("weather/rain_mp_underpass");
+                fxQueue.Enqueue("weather/rain_splash");
+                while (fxQueue.Count > 0)
+                {
+                    string fxRel = fxQueue.Dequeue();
+                    if (!fxCopied.Add(fxRel)) continue;
+                    string srcFx = Path.Combine(underpassDump, "fx", fxRel.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                    if (!File.Exists(srcFx)) continue;
+                    string dstFx = Path.Combine(modSrc, "fx", fxRel.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                    Directory.CreateDirectory(Path.GetDirectoryName(dstFx));
+                    File.Copy(srcFx, dstFx, true);
+
+                    string txt = File.ReadAllText(srcFx);
+                    foreach (Match m in Regex.Matches(txt, "\"([A-Za-z0-9_\\-/]+)\""))
+                    {
+                        string token = m.Groups[1].Value;
+                        string matSrc = Path.Combine(underpassDump, "materials", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                        if (File.Exists(matSrc))
+                        {
+                            string matDst = Path.Combine(modSrc, "materials", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                            Directory.CreateDirectory(Path.GetDirectoryName(matDst));
+                            File.Copy(matSrc, matDst, true);
+                        }
+                        string subFx = Path.Combine(underpassDump, "fx", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                        if (File.Exists(subFx) && !fxCopied.Contains(token)) fxQueue.Enqueue(token);
+                    }
                 }
             }
 
@@ -88,9 +132,9 @@ namespace Mc2Iw4x.Iw4x
             {
                 byte[] outdoor = new byte[64 * 64]; for (int i = 0; i < outdoor.Length; i++) outdoor[i] = 255;
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "$outdoor.iw4xImage"), 3, 1, 1, 64, 64, 1, 0x32, outdoor);
-                byte[] lmPri = new byte[64 * 64]; for (int i = 0; i < lmPri.Length; i++) lmPri[i] = 212;
+                byte[] lmPri = new byte[64 * 64]; for (int i = 0; i < lmPri.Length; i++) lmPri[i] = 188;
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_primary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x32, lmPri);
-                byte[] lmSec = new byte[64 * 64 * 4]; for (int i = 0; i < lmSec.Length; i += 4) { lmSec[i] = 214; lmSec[i + 1] = 212; lmSec[i + 2] = 210; lmSec[i + 3] = 255; }
+                byte[] lmSec = new byte[64 * 64 * 4]; for (int i = 0; i < lmSec.Length; i += 4) { lmSec[i] = 192; lmSec[i + 1] = 190; lmSec[i + 2] = 188; lmSec[i + 3] = 255; }
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_secondary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x15, lmSec);
                 byte[] cube = IwiWriter.GenerateProceduralCubemap64(cfg.EnableSnowFx || cfg.BiomePreset == "Snowy Taiga");
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "reflection_probe0.iw4xImage"), 5, 1, 1, 64, 64, 1, 0x15, cube);
@@ -180,7 +224,7 @@ namespace Mc2Iw4x.Iw4x
                 uiTpl.Replace("\"" + uiTplMatName + "\"", "\"$levelbriefing\"").Replace("\"default\"", "\"loadscreen_" + mapName + "\""), Encoding.ASCII);
 
             // 4. Spawns, SnD Bomb Sites A & B, Care Package (*1..*6) & MapEnts
-            WriteEntitiesAndSubmodels(cfg, vol, mesher, mesh, modSrc, mapName, log);
+            WriteEntitiesAndSubmodels(cfg, vol, mesher, mesh, modSrc, mapName, isIndoor, log);
 
             // 5. fxworld, gameworld, comworld
             string bspPath = $"maps/mp/{mapName}.d3dbsp";
@@ -207,12 +251,12 @@ namespace Mc2Iw4x.Iw4x
             }
 
             // 6. Write ClipMap JSON & GfxWorld binary
-            WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesh, modSrc);
+            WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesh, modSrc, isIndoor);
 
             // 7. Write GSC scripts, Vision, Zone CSVs, and Arena
-            WriteScriptsAndMetadata(cfg, vol, mesher, mapName, modSrc, zoneSource, userMapDir);
+            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -227,7 +271,7 @@ namespace Mc2Iw4x.Iw4x
         private static int _staticBrushCount;
         private static int[] _subLbnIndices;
 
-        private static void WriteEntitiesAndSubmodels(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string modSrc, string mapName, Action<string> log)
+        private static void WriteEntitiesAndSubmodels(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string modSrc, string mapName, bool isIndoor, Action<string> log)
         {
             int WX = vol.WX, WY = vol.WY, WZ = vol.WZ;
             var world = vol.Blocks;
@@ -286,7 +330,10 @@ namespace Mc2Iw4x.Iw4x
             if (atkAnchor == null) atkAnchor = findWalkableNear(WX * 0.85f, WZ * 0.5f);
 
             var ents = new StringBuilder();
-            ents.AppendLine("{\n\"classname\" \"worldspawn\"\n\"ambient\" \"0.22\"\n\"diffusefraction\" \"0.46\"\n\"suncolor\" \"1 0.98 0.94\"\n\"sundiffusecolor\" \"0.86 0.92 1\"\n\"sundirection\" \"-46 142 0\"\n\"sunlight\" \"1.05\"\n\"_color\" \"0.92 0.96 1\"\n}");
+            string wsAmbient = isIndoor ? "0.10" : "0.14";
+            string wsSunlight = isIndoor ? "0.52" : "0.80";
+            string wsDiff = isIndoor ? "0.38" : "0.42";
+            ents.AppendLine($"{{\n\"classname\" \"worldspawn\"\n\"ambient\" \"{wsAmbient}\"\n\"diffusefraction\" \"{wsDiff}\"\n\"suncolor\" \"0.95 0.94 0.92\"\n\"sundiffusecolor\" \"0.82 0.86 0.92\"\n\"sundirection\" \"-46 142 0\"\n\"sunlight\" \"{wsSunlight}\"\n\"_color\" \"0.90 0.92 0.96\"\n}}");
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"mp_global_intermission\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"26 -30 0\"\n}}", (int)mesher.MxToWx(WX * 0.25f), (int)mesher.MzToWy(WZ * 0.25f), (int)mesher.MyToWz(Math.Min(WY - 1, WY * 0.8f))));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"minimap_corner\"\n\"origin\" \"{0} {1} 0\"\n}}", (int)mesh.BxMin, (int)mesh.ByMin));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"minimap_corner\"\n\"origin\" \"{0} {1} 0\"\n}}", (int)mesh.BxMax, (int)mesh.ByMax));
@@ -389,7 +436,7 @@ namespace Mc2Iw4x.Iw4x
             log?.Invoke($"Spawns: {defCount} defenders, {atkCount} attackers, {dynList.Count} dynamic | SnD Site A=({sAX},{sAY},{sAZ}), Site B=({sBX},{sBY},{sBZ})");
         }
 
-        private static void WriteClipMapAndGfxWorld(string mapName, string bspPath, MaterialCatalog cat, MeshBuildResult mesh, string modSrc)
+        private static void WriteClipMapAndGfxWorld(string mapName, string bspPath, MaterialCatalog cat, MeshBuildResult mesh, string modSrc, bool isIndoor)
         {
             // ClipMap JSON
             using (var sw = new StreamWriter(Path.Combine(modSrc, "clipmap", mapName + ".iw4x.json"), false, Encoding.ASCII))
@@ -533,7 +580,9 @@ namespace Mc2Iw4x.Iw4x
                 bw.Write((ushort)4032); bw.Write((ushort)129); bw.Write((ushort)2047); bw.Write((ushort)1);
                 bw.Write((uint)0); bw.Write((byte)129); bw.Write((byte)1); bw.Write((byte)0); bw.Write((byte)0);
                 for (int e = 0; e < 129; e++) { bw.Write((ushort)1); bw.Write((byte)1); bw.Write((byte)0); }
-                for (int ci = 0; ci < 2; ci++) for (int k = 0; k < 56; k++) { bw.Write((k < 28) ? (byte)138 : (byte)108); bw.Write((k < 28) ? (byte)142 : (byte)112); bw.Write((k < 28) ? (byte)150 : (byte)120); }
+                byte lgHiR = isIndoor ? (byte)48 : (byte)74, lgHiG = isIndoor ? (byte)48 : (byte)76, lgHiB = isIndoor ? (byte)52 : (byte)80;
+                byte lgLoR = isIndoor ? (byte)32 : (byte)50, lgLoG = isIndoor ? (byte)32 : (byte)52, lgLoB = isIndoor ? (byte)36 : (byte)56;
+                for (int ci = 0; ci < 2; ci++) for (int k = 0; k < 56; k++) { bw.Write((k < 28) ? lgHiR : lgLoR); bw.Write((k < 28) ? lgHiG : lgLoG); bw.Write((k < 28) ? lgHiB : lgLoB); }
                 bw.Write(new byte[24]);
                 bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
                 bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
@@ -568,10 +617,10 @@ namespace Mc2Iw4x.Iw4x
             }
         }
 
-        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, string mapName, string modSrc, string zoneSource, string userMapDir)
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir)
         {
-            var snowSpots = new StringBuilder();
-            if (cfg.EnableSnowFx)
+            var weatherSpots = new StringBuilder();
+            if (cfg.EnableSnowFx || cfg.EnableRainFx)
             {
                 int step = Math.Max(18, Math.Max(vol.WX, vol.WZ) / 4);
                 for (int gx = step / 2; gx < vol.WX - 6; gx += step)
@@ -582,13 +631,59 @@ namespace Mc2Iw4x.Iw4x
                         int wx2 = (int)Math.Round(mesher.MxToWx(gx + 0.5f));
                         int wy2 = (int)Math.Round(mesher.MzToWy(gz + 0.5f));
                         int wz2 = (int)Math.Round(mesher.MyToWz(topY + 2));
-                        snowSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spiral\"], 3.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 36));
-                        if (((gx + gz) / step) % 2 == 0)
-                            snowSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spray\"], 4.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 16));
+                        if (cfg.EnableSnowFx)
+                        {
+                            weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spiral\"], 3.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 36));
+                            if (((gx + gz) / step) % 2 == 0)
+                                weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spray\"], 4.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 16));
+                        }
+                        if (cfg.EnableRainFx)
+                        {
+                            weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"rain_fall\"], 2.0, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 72));
+                            if (((gx + gz) / step) % 2 == 0)
+                                weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"rain_splash\"], 3.0, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 8));
+                        }
                     }
             }
 
             string ambientLine = !string.IsNullOrWhiteSpace(cfg.AmbientSound) ? $"    ambientPlay(\"{cfg.AmbientSound}\");\n" : "";
+            string lavaThreadLine = (mesh.LavaBoxes.Count > 0) ? "    thread lavaDamageMonitor();\n" : "";
+            var lavaFunc = new StringBuilder();
+            if (mesh.LavaBoxes.Count > 0)
+            {
+                lavaFunc.AppendLine("\nlavaDamageMonitor()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    boxes = [];");
+                for (int i = 0; i < mesh.LavaBoxes.Count; i++)
+                {
+                    var b = mesh.LavaBoxes[i];
+                    lavaFunc.AppendLine(string.Format(Inv,
+                        "    boxes[{0}] = spawnStruct(); boxes[{0}].mn = ({1:F1}, {2:F1}, {3:F1}); boxes[{0}].mx = ({4:F1}, {5:F1}, {6:F1});",
+                        i, b.Min.X - 10f, b.Min.Y - 10f, b.Min.Z - 44f, b.Max.X + 10f, b.Max.Y + 10f, b.Max.Z + 6f));
+                }
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        wait 0.25;");
+                lavaFunc.AppendLine("        if ( !isDefined( level.players ) ) continue;");
+                lavaFunc.AppendLine("        foreach ( p in level.players )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( !isDefined( p ) || !isAlive( p ) ) continue;");
+                lavaFunc.AppendLine("            if ( isDefined( p.sessionstate ) && p.sessionstate != \"playing\" ) continue;");
+                lavaFunc.AppendLine("            o = p.origin;");
+                lavaFunc.AppendLine("            for ( i = 0; i < boxes.size; i++ )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                b = boxes[i];");
+                lavaFunc.AppendLine("                if ( o[0] >= b.mn[0] && o[0] <= b.mx[0] && o[1] >= b.mn[1] && o[1] <= b.mx[1] && o[2] >= b.mn[2] && o[2] <= b.mx[2] )");
+                lavaFunc.AppendLine("                {");
+                lavaFunc.AppendLine("                    p finishPlayerDamage( p, p, 18, 0, \"MOD_TRIGGER_HURT\", \"none\", o, (0, 0, 1), \"none\", 0 );");
+                lavaFunc.AppendLine("                    break;");
+                lavaFunc.AppendLine("                }");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+            }
+
             int compassRange = (int)Math.Max(1800, Math.Max(vol.WX, vol.WZ) * cfg.BlockScale * 1.05f);
             string mapGsc = $@"main()
 {{
@@ -599,7 +694,7 @@ namespace Mc2Iw4x.Iw4x
     maps\mp\_load::main();
 
     maps\mp\_compass::setupMiniMap(""compass_map_{mapName}"");
-{ambientLine}
+{ambientLine}{lavaThreadLine}
     game[""attackers""] = ""axis"";
     game[""defenders""] = ""allies"";
 
@@ -609,10 +704,14 @@ namespace Mc2Iw4x.Iw4x
     setdvar(""r_glowskybleedintensity0"", "".15"");
     setdvar(""compassmaxrange"", ""{compassRange}"");
 }}
-";
-            string fxGsc = cfg.EnableSnowFx
-                ? "main()\n{\n    level._effect[\"snow_spiral\"] = loadfx(\"snow/snow_spiral_runner\");\n    level._effect[\"snow_spray\"]  = loadfx(\"snow/snow_spray_detail_oriented_large_runner\");\n    level._effect[\"snow_clouds\"] = loadfx(\"snow/snow_clouds_mp_derail\");\n    thread startSnowAmbient();\n}\n\nstartSnowAmbient()\n{\n    wait 0.5;\n" + snowSpots + "}\n"
-                : "main()\n{\n}\n";
+{lavaFunc}";
+            string fxGsc;
+            if (cfg.EnableSnowFx)
+                fxGsc = "main()\n{\n    level._effect[\"snow_spiral\"] = loadfx(\"snow/snow_spiral_runner\");\n    level._effect[\"snow_spray\"]  = loadfx(\"snow/snow_spray_detail_oriented_large_runner\");\n    level._effect[\"snow_clouds\"] = loadfx(\"snow/snow_clouds_mp_derail\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
+            else if (cfg.EnableRainFx)
+                fxGsc = "main()\n{\n    level._effect[\"rain_fall\"]   = loadfx(\"weather/rain_mp_underpass\");\n    level._effect[\"rain_splash\"] = loadfx(\"weather/rain_splash\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
+            else
+                fxGsc = "main()\n{\n}\n";
 
             string artGsc = cfg.EnableFog
                 ? string.Format(Inv, "main()\n{{\n    level.tweakfile = true;\n    setExpFog({0}, {1}, {2:F2}, {3:F2}, {4:F2}, {5:F2}, 0);\n}}\n", cfg.FogStart, cfg.FogHalfDist, cfg.FogR, cfg.FogG, cfg.FogB, cfg.FogMaxOpacity)
@@ -643,6 +742,11 @@ namespace Mc2Iw4x.Iw4x
                 csv.AppendLine("fx,snow/snow_spiral_runner");
                 csv.AppendLine("fx,snow/snow_spray_detail_oriented_large_runner");
                 csv.AppendLine("fx,snow/snow_clouds_mp_derail");
+            }
+            if (cfg.EnableRainFx)
+            {
+                csv.AppendLine("fx,weather/rain_mp_underpass");
+                csv.AppendLine("fx,weather/rain_splash");
             }
             csv.AppendLine("techset,wc_l_hsm_r0c0s0.3x");
             csv.AppendLine("techset,wc_l_sm_r0c0s0.3x");

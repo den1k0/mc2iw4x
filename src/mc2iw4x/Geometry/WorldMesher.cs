@@ -17,6 +17,7 @@ namespace Mc2Iw4x.Geometry
         public float BxMin, BxMax, ByMin, ByMax, BzMin, BzMax;
 
         public List<ColBox> ColBoxes { get; } = new List<ColBox>();
+        public List<ColBox> LavaBoxes { get; } = new List<ColBox>();
         public List<BspPlane> BspPlanes { get; } = new List<BspPlane>();
         public List<BspNode> BspNodes { get; } = new List<BspNode>();
         public List<BspLeaf> BspLeafs { get; } = new List<BspLeaf>();
@@ -185,7 +186,7 @@ namespace Mc2Iw4x.Geometry
             Vec3 up = dir.Normalized();
             Vec3 refV = (Math.Abs(up.Z) > 0.9f) ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1);
             Vec3 right = Vec3.Cross(up, refV).Normalized();
-            Vec3 fwd = Vec3.Cross(right, up).Normalized();
+            Vec3 fwd = Vec3.Cross(up, right).Normalized();
             Vec3 b0 = baseCenter - right * halfW - fwd * halfD;
             Vec3 b1 = baseCenter + right * halfW - fwd * halfD;
             Vec3 b2 = baseCenter + right * halfW + fwd * halfD;
@@ -575,11 +576,18 @@ namespace Mc2Iw4x.Geometry
                             continue;
                         }
 
-                        // Carpets, Beds, Lily Pad, Redstone, Daylight Detector
-                        if (MaterialCatalog.IsCarpet(n) || n == "minecraft:lily_pad" || n == "minecraft:redstone_wire")
+                        // Carpets & Moss Carpets (solid 1px-thick 3D blocks sitting flush on the floor)
+                        if (MaterialCatalog.IsCarpet(n))
                         {
                             int m = _cat.GetFaceMat(bs, 0, false);
-                            float hz = (n == "minecraft:redstone_wire" || n == "minecraft:lily_pad") ? (z0 + 0.8f) : (z0 + 2.2f);
+                            EmitBoxExactUV(m, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + px),
+                                0, 15f/16f, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
+                            continue;
+                        }
+                        if (n == "minecraft:lily_pad" || n == "minecraft:redstone_wire")
+                        {
+                            int m = _cat.GetFaceMat(bs, 0, false);
+                            float hz = z0 + 0.8f;
                             EmitQuadExactUV(m, new Vec3(x0, y0, hz), new Vec3(x1, y0, hz), new Vec3(x1, y1, hz), new Vec3(x0, y1, hz), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
                             continue;
                         }
@@ -674,14 +682,14 @@ namespace Mc2Iw4x.Geometry
                         // Cross Plants, Fungi, Roots, Corals, Coral Fans, Dripstone, Amethyst, Flower Pots
                         if (MaterialCatalog.IsCrossPlant(n))
                         {
-                            if (n == "minecraft:flower_pot" || n == "minecraft:potted_dead_bush")
+                            if (n == "minecraft:flower_pot" || n.StartsWith("minecraft:potted_"))
                             {
                                 int mPot = _cat.GetFaceMat(bs, 0, false);
                                 EmitBoxExactUV(mPot, new Vec3(xm - 3*px, ym - 3*px, z0), new Vec3(xm + 3*px, ym + 3*px, z0 + 6*px), 5f/16f, 10f/16f, 11f/16f, 1, 5f/16f, 5f/16f, 11f/16f, 11f/16f, 5f/16f, 5f/16f, 11f/16f, 11f/16f);
-                                if (n == "minecraft:potted_dead_bush")
+                                if (n.StartsWith("minecraft:potted_"))
                                 {
-                                    int mBush = _cat.GetFaceMat(bs, 5, false);
-                                    EmitCross(mBush, xm - 5*px, ym - 5*px, z0 + 4*px, xm + 5*px, ym + 5*px, z0 + 15*px);
+                                    int mPlant = _cat.GetFaceMat(bs, 5, false);
+                                    EmitCross(mPlant, xm - 5*px, ym - 5*px, z0 + 4*px, xm + 5*px, ym + 5*px, z0 + 15*px);
                                 }
                                 continue;
                             }
@@ -728,13 +736,18 @@ namespace Mc2Iw4x.Geometry
                                     EmitBoxExactUV(m, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z0 + 10*px), 7f/16f, 6f/16f, 9f/16f, 1, 7f/16f, 6f/16f, 9f/16f, 8f/16f, 7f/16f, 14f/16f, 9f/16f, 1);
                                 }
                             }
-                            else if (n == "minecraft:candle")
+                            else if (n == "minecraft:candle" || n.EndsWith("_candle"))
                             {
                                 int m = _cat.GetFaceMat(bs, 2, false);
                                 int cnt = Math.Max(1, Math.Min(4, bs.Candles));
                                 float[,] cp = { {0, 0}, {-2*px, 2*px}, {2*px, -1*px}, {2*px, 2*px} };
                                 for (int ci = 0; ci < cnt; ci++)
                                     EmitBoxExactUV(m, new Vec3(xm + cp[ci,0] - px, ym + cp[ci,1] - px, z0), new Vec3(xm + cp[ci,0] + px, ym + cp[ci,1] + px, z0 + (5 + (ci % 2))*px), 0, 8f/16f, 2f/16f, 14f/16f, 0, 6f/16f, 2f/16f, 8f/16f, 0, 6f/16f, 2f/16f, 8f/16f);
+                            }
+                            else if (n == "minecraft:sea_pickle")
+                            {
+                                int m = _cat.GetFaceMat(bs, 0, false);
+                                EmitBox(m, new Vec3(xm - 2*px, ym - 2*px, z0), new Vec3(xm + 2*px, ym + 2*px, z0 + 6*px));
                             }
                             else if (n.EndsWith("_button"))
                             {
@@ -987,6 +1000,69 @@ namespace Mc2Iw4x.Geometry
                             }
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + 2*px, y0 + 2*px, z0), Max = new Vec3(x1 - 2*px, y1 - 2*px, z1), MatIdx = MaterialCatalog.CMAT_ROCK });
                         }
+                        else if (n == "minecraft:enchanting_table" || n == "minecraft:end_portal_frame" ||
+                                 n == "minecraft:sculk_sensor" || n == "minecraft:calibrated_sculk_sensor" || n == "minecraft:sculk_shrieker")
+                        {
+                            float h = (n == "minecraft:enchanting_table") ? 12*px : (n == "minecraft:end_portal_frame" ? 13*px : 8*px);
+                            int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + h));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z0 + h), MatIdx = cm });
+                        }
+                        else if (n == "minecraft:cake")
+                        {
+                            int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z0 + 8*px));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z0 + 8*px), MatIdx = MaterialCatalog.CMAT_CLOTH });
+                        }
+                        else if (n == "minecraft:farmland")
+                        {
+                            int mt = _cat.GetFaceMat(bs, 0, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox6(mt, ms, ms, ms, ms, ms, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + 15*px));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z0 + 15*px), MatIdx = MaterialCatalog.CMAT_DIRT });
+                        }
+                        else if (n == "minecraft:cactus")
+                        {
+                            int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z1));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z1), MatIdx = MaterialCatalog.CMAT_FOLIAGE });
+                        }
+                        else if (n == "minecraft:bamboo")
+                        {
+                            int ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox(ms, new Vec3(xm - 1.5f*px, ym - 1.5f*px, z0), new Vec3(xm + 1.5f*px, ym + 1.5f*px, z1));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2*px, ym - 2*px, z0), Max = new Vec3(xm + 2*px, ym + 2*px, z1), MatIdx = MaterialCatalog.CMAT_WOOD });
+                        }
+                        else if (n == "minecraft:brewing_stand")
+                        {
+                            int mBase = _cat.GetFaceMat(bs, 0, false), mStand = _cat.GetFaceMat(bs, 5, false);
+                            EmitBox(mBase, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z0 + 2*px));
+                            EmitCross(mStand, x0 + px, y0 + px, z0 + 2*px, x1 - px, y1 - px, z0 + 14*px);
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z0 + 14*px), MatIdx = MaterialCatalog.CMAT_METAL });
+                        }
+                        else if (n == "minecraft:bell")
+                        {
+                            int mBell = _cat.GetFaceMat(bs, 2, false);
+                            int mBar = _cat.RegisterMinecraftMat("dark_oak_planks", "dark_oak_planks", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                            EmitBox(mBar, new Vec3(x0, ym - px, z0 + 13*px), new Vec3(x1, ym + px, z0 + 15*px));
+                            EmitBox(mBell, new Vec3(xm - 3*px, ym - 3*px, z0 + 6*px), new Vec3(xm + 3*px, ym + 3*px, z0 + 13*px));
+                            EmitBox(mBell, new Vec3(xm - 4*px, ym - 4*px, z0 + 4*px), new Vec3(xm + 4*px, ym + 4*px, z0 + 6*px));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 4*px, ym - 4*px, z0 + 4*px), Max = new Vec3(xm + 4*px, ym + 4*px, z0 + 15*px), MatIdx = MaterialCatalog.CMAT_METAL });
+                        }
+                        else if (n == "minecraft:decorated_pot")
+                        {
+                            int mPot = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox(mPot, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z0 + 14*px));
+                            EmitBox(mPot, new Vec3(xm - 4*px, ym - 4*px, z0 + 14*px), new Vec3(xm + 4*px, ym + 4*px, z1));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z1), MatIdx = MaterialCatalog.CMAT_ROCK });
+                        }
+                        else if (n == "minecraft:azalea" || n == "minecraft:flowering_azalea")
+                        {
+                            int mt = _cat.GetFaceMat(bs, 0, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            int mStem = _cat.RegisterMinecraftMat("oak_log", "oak_log", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                            EmitBox(mStem, new Vec3(xm - 2*px, ym - 2*px, z0), new Vec3(xm + 2*px, ym + 2*px, z0 + 4*px));
+                            EmitBox6(mt, ms, ms, ms, ms, ms, new Vec3(x0, y0, z0 + 4*px), new Vec3(x1, y1, z1));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = MaterialCatalog.CMAT_FOLIAGE });
+                        }
                         else
                         {
                             int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
@@ -1064,6 +1140,52 @@ namespace Mc2Iw4x.Geometry
                         });
                     }
             res.ColBoxes.AddRange(_extraColBoxes);
+
+            // 4b. Greedy-merged lava hazard AABBs (used by GSC lavaDamageMonitor to burn players who touch lava!)
+            var lavaGrid = new bool[WX, WY, WZ];
+            bool anyLava = false;
+            for (int x = 0; x < WX; x++)
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                        if (world[x, y, z].Name == "minecraft:lava") { lavaGrid[x, y, z] = true; anyLava = true; }
+            if (anyLava)
+            {
+                var lVis = new bool[WX, WY, WZ];
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                        for (int x = 0; x < WX; x++)
+                        {
+                            if (!lavaGrid[x, y, z] || lVis[x, y, z]) continue;
+                            int w = 1; while (x + w < WX && lavaGrid[x + w, y, z] && !lVis[x + w, y, z]) w++;
+                            int d = 1;
+                            while (z + d < WZ)
+                            {
+                                bool ok = true;
+                                for (int ix = 0; ix < w; ix++) if (!lavaGrid[x + ix, y, z + d] || lVis[x + ix, y, z + d]) { ok = false; break; }
+                                if (!ok) break; d++;
+                            }
+                            int h = 1;
+                            while (y + h < WY)
+                            {
+                                bool ok = true;
+                                for (int iz = 0; iz < d && ok; iz++)
+                                    for (int ix = 0; ix < w; ix++)
+                                        if (!lavaGrid[x + ix, y + h, z + iz] || lVis[x + ix, y + h, z + iz]) { ok = false; break; }
+                                if (!ok) break; h++;
+                            }
+                            for (int iy = 0; iy < h; iy++)
+                                for (int iz = 0; iz < d; iz++)
+                                    for (int ix = 0; ix < w; ix++)
+                                        lVis[x + ix, y + iy, z + iz] = true;
+                            float lx0 = Math.Min(MxToWx(x), MxToWx(x + w)), lx1 = Math.Max(MxToWx(x), MxToWx(x + w));
+                            res.LavaBoxes.Add(new ColBox
+                            {
+                                Min = new Vec3(lx0, MzToWy(z + d), MyToWz(y)),
+                                Max = new Vec3(lx1, MzToWy(z), MyToWz(y + h)),
+                                MatIdx = 0
+                            });
+                        }
+            }
 
             // Outer boundary containment walls
             float wallZ1 = res.BzMax + 900;

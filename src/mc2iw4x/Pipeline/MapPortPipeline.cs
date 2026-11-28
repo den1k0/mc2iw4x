@@ -55,6 +55,19 @@ namespace Mc2Iw4x.Pipeline
                         throw new InvalidOperationException($"Failed to dump 'mp_derail' for snow FX (exit {rc}).");
                 }
             }
+            if (cfg.EnableRainFx)
+            {
+                string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");
+                string underpassSentinel = Path.Combine(underpassDump, "fx", "weather", "rain_mp_underpass.iw4x.json");
+                if (!File.Exists(underpassSentinel))
+                {
+                    if (Directory.Exists(underpassDump)) Directory.Delete(underpassDump, true);
+                    log?.Invoke("[1/6] Dumping 'mp_underpass' for rain ambient FX...");
+                    int rc = ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_underpass", log, ct);
+                    if (rc != 0 || !Directory.Exists(underpassDump))
+                        throw new InvalidOperationException($"Failed to dump 'mp_underpass' for rain FX (exit {rc}).");
+                }
+            }
             progress?.Invoke(20);
             ct.ThrowIfCancellationRequested();
 
