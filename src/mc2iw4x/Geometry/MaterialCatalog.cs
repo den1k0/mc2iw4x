@@ -110,18 +110,25 @@ namespace Mc2Iw4x.Geometry
             n == "minecraft:poppy" || n == "minecraft:dandelion" || n.EndsWith("_tulip") ||
             n == "minecraft:oxeye_daisy" || n == "minecraft:sweet_berry_bush" || n == "minecraft:cobweb" ||
             n == "minecraft:hanging_roots" || n == "minecraft:spore_blossom" || n == "minecraft:pointed_dripstone" ||
-            n == "minecraft:amethyst_cluster" || n == "minecraft:fire" || n == "minecraft:potted_dead_bush" ||
-            n == "minecraft:flower_pot" || n == "minecraft:dead_bush" || n == "minecraft:cornflower" ||
-            n == "minecraft:blue_orchid" || n == "minecraft:allium" || n == "minecraft:azure_bluet" || n == "minecraft:lily_of_the_valley";
+            n == "minecraft:amethyst_cluster" || n == "minecraft:fire" || n == "minecraft:soul_fire" ||
+            n == "minecraft:potted_dead_bush" || n == "minecraft:flower_pot" || n == "minecraft:dead_bush" ||
+            n == "minecraft:cornflower" || n == "minecraft:blue_orchid" || n == "minecraft:allium" ||
+            n == "minecraft:azure_bluet" || n == "minecraft:lily_of_the_valley" || n == "minecraft:wither_rose" ||
+            n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") ||
+            n == "minecraft:crimson_roots" || n == "minecraft:warped_roots" || n == "minecraft:nether_sprouts" ||
+            n == "minecraft:weeping_vines" || n == "minecraft:weeping_vines_plant" ||
+            n == "minecraft:twisting_vines" || n == "minecraft:twisting_vines_plant" ||
+            (n.EndsWith("_coral") && !n.EndsWith("_coral_block")) || n.EndsWith("_coral_fan") || n.EndsWith("_coral_wall_fan");
 
         public static bool IsTorchOrSmall(string n) =>
             n.Contains("torch") || n == "minecraft:candle" || n == "minecraft:lever" ||
-            n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || n.Contains("_head");
+            n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || n.Contains("_head") ||
+            n.EndsWith("_pressure_plate");
 
         public static bool IsMicroBlock(string n) =>
             n == "minecraft:chain" || n == "minecraft:iron_chain" || n == "minecraft:lantern" || n == "minecraft:soul_lantern" ||
             n == "minecraft:end_rod" || n == "minecraft:lightning_rod" || n == "minecraft:ladder" ||
-            n == "minecraft:vine" || n == "minecraft:glow_lichen" || n == "minecraft:lily_pad" ||
+            n == "minecraft:vine" || n == "minecraft:glow_lichen" || n == "minecraft:sculk_vein" || n == "minecraft:lily_pad" ||
             n == "minecraft:redstone_wire" || n == "minecraft:repeater" || n == "minecraft:comparator" ||
             n == "minecraft:daylight_detector" || n == "minecraft:campfire" || n == "minecraft:soul_campfire" ||
             n == "minecraft:anvil" || n == "minecraft:chipped_anvil" || n == "minecraft:damaged_anvil" ||
@@ -135,7 +142,7 @@ namespace Mc2Iw4x.Geometry
         public static bool IsFullOpaqueCube(BlockState bs)
         {
             string n = bs.Name;
-            if (IsAirLike(n) || n == "minecraft:barrier" || n == "minecraft:water") return false;
+            if (IsAirLike(n) || n == "minecraft:barrier" || n == "minecraft:water" || n == "minecraft:lava") return false;
             if (n == "minecraft:snow" && bs.Layers < 8) return false;
             if (n == "minecraft:dirt_path") return false;
             if (n == "minecraft:hay_block" && (bs.Axis == "x" || bs.Axis == "z")) return false;
@@ -294,6 +301,39 @@ namespace Mc2Iw4x.Geometry
             applyTint = false; tR = 255; tG = 255; tB = 255; alphaOverride = 0; overlayPng = null; opaqueLeavesBack = false;
 
             string n = bs.Name.StartsWith("minecraft:") ? bs.Name.Substring(10) : bs.Name;
+            if (n.StartsWith("waxed_")) n = n.Substring(6);
+
+            if (n == "lava") { isGlossy = true; return "lava_still"; }
+            if (n == "crimson_nylium") return (face == 0) ? "crimson_nylium" : (face == 1 ? "netherrack" : "crimson_nylium_side");
+            if (n == "warped_nylium") return (face == 0) ? "warped_nylium" : (face == 1 ? "netherrack" : "warped_nylium_side");
+            if (n == "blackstone") return (face <= 1) ? "blackstone_top" : "blackstone";
+            if (n == "sculk_vein") { isTrans = true; isDouble = true; return "sculk_vein"; }
+            if (n == "moss_carpet") return "moss_block";
+            if (n == "pale_moss_carpet") return _texLoader.ContainsKey("pale_moss_block") ? "pale_moss_block" : "moss_block";
+            if (n.EndsWith("_coral_wall_fan"))
+            {
+                isTrans = true; isDouble = true;
+                string fanTex = n.Replace("_coral_wall_fan", "_coral_fan");
+                return _texLoader.ContainsKey(fanTex) ? fanTex : "dead_bubble_coral_fan";
+            }
+            if ((n.EndsWith("_coral") && !n.EndsWith("_coral_block")) || n.EndsWith("_coral_fan") ||
+                n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") ||
+                n == "crimson_roots" || n == "warped_roots" || n == "nether_sprouts" ||
+                n == "weeping_vines" || n == "weeping_vines_plant" || n == "twisting_vines" || n == "twisting_vines_plant" ||
+                n == "wither_rose" || n == "soul_fire")
+            {
+                isTrans = true; isDouble = true;
+                if (n == "soul_fire") return "soul_fire_0";
+                return _texLoader.ContainsKey(n) ? n : "crimson_fungus";
+            }
+            if (n.EndsWith("_pressure_plate"))
+            {
+                string mat = n.Substring(0, n.Length - 15);
+                if (_texLoader.ContainsKey(mat)) return mat;
+                if (_texLoader.ContainsKey(mat + "_planks")) return mat + "_planks";
+                if (_texLoader.ContainsKey(mat + "_block")) return mat + "_block";
+                return "stone";
+            }
 
             if (n == "grass_block")
             {
@@ -450,6 +490,8 @@ namespace Mc2Iw4x.Geometry
                 if (_texLoader.ContainsKey(mat + "_planks")) return mat + "_planks";
                 return "stone";
             }
+            if (n == "piglin_head" || n == "piglin_wall_head") return "nether_wart_block";
+            if (n.Contains("wither_skeleton")) return "coal_block";
             if (n.Contains("_skull") || n.Contains("_head")) return "bone_block_side";
             if (n.EndsWith("_trapdoor")) { isTrans = true; isDouble = true; return _texLoader.ContainsKey(n) ? n : "oak_trapdoor"; }
             if (n.EndsWith("_bed")) { string col = n.Substring(0, n.Length - 4); return _texLoader.ContainsKey(col + "_wool") ? (col + "_wool") : "red_wool"; }
@@ -457,6 +499,11 @@ namespace Mc2Iw4x.Geometry
             if (n.Contains("banner")) { string col = n.Split('_')[0]; return _texLoader.ContainsKey(col + "_wool") ? (col + "_wool") : "white_wool"; }
             if (n.Contains("sign"))
             {
+                if (n.Contains("warped")) return "warped_planks";
+                if (n.Contains("crimson")) return "crimson_planks";
+                if (n.Contains("mangrove")) return "mangrove_planks";
+                if (n.Contains("cherry")) return "cherry_planks";
+                if (n.Contains("bamboo")) return "bamboo_planks";
                 if (n.Contains("dark_oak")) return "dark_oak_planks";
                 if (n.Contains("spruce")) return "spruce_planks";
                 if (n.Contains("jungle")) return "jungle_planks";

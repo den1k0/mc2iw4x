@@ -17,6 +17,10 @@ namespace Mc2Iw4x.Nbt
             @"setblock\s+~?(-?\d+)\s+~?(-?\d+)\s+~?(-?\d+)\s+[^\s]*structure_block[^\n]*name\s*:\s*""([^""]+)""",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex PlaceTemplateRegex = new Regex(
+            @"(?:positioned\s+~?(-?\d*)\s+~?(-?\d*)\s+~?(-?\d*)\s+run\s+)?place\s+template\s+([a-z0-9_:/.-]+)(?:\s+~?(-?\d*)\s+~?(-?\d*)\s+~?(-?\d*))?",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex PosOffsetRegex = new Regex(
             @"posX\s*:\s*(-?\d+).*?posY\s*:\s*(-?\d+).*?posZ\s*:\s*(-?\d+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -52,23 +56,37 @@ namespace Mc2Iw4x.Nbt
                 if (trimmed.StartsWith("#") || trimmed.Length == 0) continue;
 
                 var m = SetblockStructRegex.Match(trimmed);
-                if (!m.Success) continue;
-
-                int x = int.Parse(m.Groups[1].Value);
-                int y = int.Parse(m.Groups[2].Value);
-                int z = int.Parse(m.Groups[3].Value);
-                string rawName = m.Groups[4].Value;
+                int x = 0, y = 0, z = 0;
+                string rawName = null;
+                if (m.Success)
+                {
+                    x = int.Parse(m.Groups[1].Value);
+                    y = int.Parse(m.Groups[2].Value);
+                    z = int.Parse(m.Groups[3].Value);
+                    rawName = m.Groups[4].Value;
+                    var pm = PosOffsetRegex.Match(trimmed);
+                    if (pm.Success)
+                    {
+                        x += int.Parse(pm.Groups[1].Value);
+                        y += int.Parse(pm.Groups[2].Value);
+                        z += int.Parse(pm.Groups[3].Value);
+                    }
+                }
+                else
+                {
+                    var tp = PlaceTemplateRegex.Match(trimmed);
+                    if (!tp.Success) continue;
+                    int.TryParse(tp.Groups[1].Value, out x);
+                    int.TryParse(tp.Groups[2].Value, out y);
+                    int.TryParse(tp.Groups[3].Value, out z);
+                    rawName = tp.Groups[4].Value;
+                    if (int.TryParse(tp.Groups[5].Value, out int tx)) x += tx;
+                    if (int.TryParse(tp.Groups[6].Value, out int ty)) y += ty;
+                    if (int.TryParse(tp.Groups[7].Value, out int tz)) z += tz;
+                }
                 // Strip namespace ("main:vokzal1" or "minecraft:foo/bar" -> "vokzal1" / "bar")
                 string shortName = rawName.Contains(":") ? rawName.Substring(rawName.IndexOf(':') + 1) : rawName;
                 if (shortName.Contains("/")) shortName = shortName.Substring(shortName.LastIndexOf('/') + 1);
-
-                var pm = PosOffsetRegex.Match(trimmed);
-                if (pm.Success)
-                {
-                    x += int.Parse(pm.Groups[1].Value);
-                    y += int.Parse(pm.Groups[2].Value);
-                    z += int.Parse(pm.Groups[3].Value);
-                }
 
                 string resolvedPath;
                 if (!nbtFiles.TryGetValue(shortName, out resolvedPath))
