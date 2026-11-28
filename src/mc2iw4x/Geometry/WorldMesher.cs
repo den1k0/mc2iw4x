@@ -528,7 +528,9 @@ namespace Mc2Iw4x.Geometry
                         {
                             int m = _cat.GetFaceMat(bs, 2, false);
                             float th = 3.0f * px;
-                            float colTh = bs.Open ? 2.0f : th; // 36 - 2 = 34 > 30 MW2 player width so players pass smoothly through 1-block open doors!
+                            // 1.0-unit collision thickness blocks closed doorways solidly AND leaves 35.0 > 30 units clear
+                            // for Minecraft's sideways-placed iron doors (open=false); truly open doors skip collision!
+                            float colTh = 1.0f;
                             string panelEdge = bs.Facing;
                             if (bs.Open)
                             {
@@ -582,7 +584,7 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dz1), new Vec3(dx1, dy0, dz1), new Vec3(dx1, dy1, dz1), new Vec3(dx0, dy1, dz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, 1));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx0, dy0, dz0), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, -1));
                             }
-                            _extraColBoxes.Add(new ColBox { Min = cMin, Max = cMax, MatIdx = cm });
+                            if (!bs.Open) _extraColBoxes.Add(new ColBox { Min = cMin, Max = cMax, MatIdx = cm });
                             continue;
                         }
 
@@ -591,6 +593,7 @@ namespace Mc2Iw4x.Geometry
                         {
                             int m = _cat.GetFaceMat(bs, 0, false);
                             float th = 3.0f * px;
+                            float openColTh = 1.0f;
                             if (!bs.Open)
                             {
                                 float tz0 = (bs.Half == "top") ? (z1 - th) : z0;
@@ -598,10 +601,10 @@ namespace Mc2Iw4x.Geometry
                                 EmitBoxExactUV(m, new Vec3(x0, y0, tz0), new Vec3(x1, y1, tz1), 0, 0, 1, 3f/16f, 0, 0, 1, 1, 0, 0, 1, 1);
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, tz0), Max = new Vec3(x1, y1, tz1), MatIdx = cm });
                             }
-                            else if (bs.Facing == "east") { EmitBoxExactUV(m, new Vec3(x0, y0, z0), new Vec3(x0 + th, y1, z1), 0, 0, 1, 1, 0, 0, 3f/16f, 1, 0, 0, 3f/16f, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x0 + th, y1, z1), MatIdx = cm }); }
-                            else if (bs.Facing == "west") { EmitBoxExactUV(m, new Vec3(x1 - th, y0, z0), new Vec3(x1, y1, z1), 0, 0, 1, 1, 0, 0, 3f/16f, 1, 0, 0, 3f/16f, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(x1 - th, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = cm }); }
-                            else if (bs.Facing == "north") { EmitBoxExactUV(m, new Vec3(x0, y0, z0), new Vec3(x1, y0 + th, z1), 0, 0, 1, 1, 0, 0, 1, 3f/16f, 0, 0, 1, 3f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y0 + th, z1), MatIdx = cm }); }
-                            else { EmitBoxExactUV(m, new Vec3(x0, y1 - th, z0), new Vec3(x1, y1, z1), 0, 0, 1, 1, 0, 0, 1, 3f/16f, 0, 0, 1, 3f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y1 - th, z0), Max = new Vec3(x1, y1, z1), MatIdx = cm }); }
+                            else if (bs.Facing == "east") { EmitBoxExactUV(m, new Vec3(x0, y0, z0), new Vec3(x0 + th, y1, z1), 0, 0, 1, 1, 0, 0, 3f/16f, 1, 0, 0, 3f/16f, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x0 + openColTh, y1, z1), MatIdx = cm }); }
+                            else if (bs.Facing == "west") { EmitBoxExactUV(m, new Vec3(x1 - th, y0, z0), new Vec3(x1, y1, z1), 0, 0, 1, 1, 0, 0, 3f/16f, 1, 0, 0, 3f/16f, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(x1 - openColTh, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = cm }); }
+                            else if (bs.Facing == "north") { EmitBoxExactUV(m, new Vec3(x0, y0, z0), new Vec3(x1, y0 + th, z1), 0, 0, 1, 1, 0, 0, 1, 3f/16f, 0, 0, 1, 3f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y0 + openColTh, z1), MatIdx = cm }); }
+                            else { EmitBoxExactUV(m, new Vec3(x0, y1 - th, z0), new Vec3(x1, y1, z1), 0, 0, 1, 1, 0, 0, 1, 3f/16f, 0, 0, 1, 3f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y1 - openColTh, z0), Max = new Vec3(x1, y1, z1), MatIdx = cm }); }
                             continue;
                         }
 
@@ -663,7 +666,9 @@ namespace Mc2Iw4x.Geometry
                                 float hz0 = bz + 11*px;
                                 EmitQuadExactUV(mRing, new Vec3(xm - 1.5f*px, ym, hz0), new Vec3(xm + 1.5f*px, ym, hz0), new Vec3(xm + 1.5f*px, ym, z1), new Vec3(xm - 1.5f*px, ym, z1), 11f/16f, 10f/16f, 14f/16f, 10f/16f, 14f/16f, 6f/16f, 11f/16f, 6f/16f, new Vec3(0, -1, 0));
                                 EmitQuadExactUV(mRing, new Vec3(xm, ym - 1.5f*px, hz0), new Vec3(xm, ym + 1.5f*px, hz0), new Vec3(xm, ym + 1.5f*px, z1), new Vec3(xm, ym - 1.5f*px, z1), 11f/16f, 5f/16f, 14f/16f, 5f/16f, 14f/16f, 1f/16f, 11f/16f, 1f/16f, new Vec3(1, 0, 0));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 1.5f*px, ym - 1.5f*px, bz + 9*px), Max = new Vec3(xm + 1.5f*px, ym + 1.5f*px, z1), MatIdx = MaterialCatalog.CMAT_METAL });
                             }
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 3*px, ym - 3*px, bz), Max = new Vec3(xm + 3*px, ym + 3*px, bz + 9*px), MatIdx = MaterialCatalog.CMAT_METAL });
                             continue;
                         }
                         if (n == "minecraft:chain" || n == "minecraft:iron_chain")
@@ -674,16 +679,19 @@ namespace Mc2Iw4x.Geometry
                             {
                                 EmitQuadExactUV(m, new Vec3(x0, ym, zm - r), new Vec3(x1, ym, zm - r), new Vec3(x1, ym, zm + r), new Vec3(x0, ym, zm + r), 0, 1, 0, 0, 3f/16f, 0, 3f/16f, 1, new Vec3(0, -1, 0));
                                 EmitQuadExactUV(m, new Vec3(x0, ym - r, zm), new Vec3(x1, ym - r, zm), new Vec3(x1, ym + r, zm), new Vec3(x0, ym + r, zm), 3f/16f, 1, 3f/16f, 0, 6f/16f, 0, 6f/16f, 1, new Vec3(0, 0, 1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - r, zm - r), Max = new Vec3(x1, ym + r, zm + r), MatIdx = MaterialCatalog.CMAT_METAL });
                             }
                             else if (bs.Axis == "z")
                             {
                                 EmitQuadExactUV(m, new Vec3(xm, y0, zm - r), new Vec3(xm, y1, zm - r), new Vec3(xm, y1, zm + r), new Vec3(xm, y0, zm + r), 0, 1, 0, 0, 3f/16f, 0, 3f/16f, 1, new Vec3(1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(xm - r, y0, zm), new Vec3(xm - r, y1, zm), new Vec3(xm + r, y1, zm), new Vec3(xm + r, y0, zm), 3f/16f, 1, 3f/16f, 0, 6f/16f, 0, 6f/16f, 1, new Vec3(0, 0, 1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - r, y0, zm - r), Max = new Vec3(xm + r, y1, zm + r), MatIdx = MaterialCatalog.CMAT_METAL });
                             }
                             else
                             {
                                 EmitQuadExactUV(m, new Vec3(xm - r, ym - r, z0), new Vec3(xm + r, ym + r, z0), new Vec3(xm + r, ym + r, z1), new Vec3(xm - r, ym - r, z1), 0, 1, 3f/16f, 1, 3f/16f, 0, 0, 0, new Vec3(-1, 1, 0).Normalized());
                                 EmitQuadExactUV(m, new Vec3(xm - r, ym + r, z0), new Vec3(xm + r, ym - r, z0), new Vec3(xm + r, ym - r, z1), new Vec3(xm - r, ym + r, z1), 3f/16f, 1, 6f/16f, 1, 6f/16f, 0, 3f/16f, 0, new Vec3(1, 1, 0).Normalized());
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - r, ym - r, z0), Max = new Vec3(xm + r, ym + r, z1), MatIdx = MaterialCatalog.CMAT_METAL });
                             }
                             continue;
                         }
@@ -754,6 +762,11 @@ namespace Mc2Iw4x.Geometry
                             int m = _cat.GetFaceMat(bs, 0, false);
                             float pad = (n == "minecraft:pointed_dripstone") ? 1.5f*px : (n == "minecraft:amethyst_cluster" ? 2*px : 0);
                             EmitCross(m, x0 + pad, y0 + pad, z0, x1 - pad, y1 - pad, z1);
+                            if (n == "minecraft:pointed_dripstone")
+                            {
+                                float dr = (bs.Thick == "base") ? 5.5f*px : (bs.Thick == "middle" ? 4.5f*px : (bs.Thick == "frustum" ? 3.5f*px : 2.5f*px));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - dr, ym - dr, z0), Max = new Vec3(xm + dr, ym + dr, z1), MatIdx = MaterialCatalog.CMAT_ROCK });
+                            }
                             continue;
                         }
 
