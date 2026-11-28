@@ -23,7 +23,7 @@ namespace Mc2Iw4x.Textures
                     bgra[i * 4 + 3] = cur[i * 4 + 3];
                 }
                 mips.Add(bgra);
-                if (cw == 1 && ch == 1) break;
+                if (isUi || (cw == 1 && ch == 1)) break;
                 int nw = Math.Max(1, cw / 2), nh = Math.Max(1, ch / 2);
                 byte[] nxt = new byte[nw * nh * 4];
                 for (int y = 0; y < nh; y++)
@@ -55,12 +55,20 @@ namespace Mc2Iw4x.Textures
             int totalData = 0;
             foreach (var m in mips) totalData += m.Length;
             uint[] pm = new uint[4];
-            int cum = totalData;
-            for (int i = 0; i < 4; i++)
+            if (isUi)
             {
-                pm[i] = (uint)(32 + cum);
-                int idx = mips.Count - 1 - i;
-                if (idx >= 0) cum -= mips[idx].Length;
+                uint endOff = (uint)(32 + totalData);
+                pm[0] = endOff; pm[1] = endOff; pm[2] = endOff; pm[3] = endOff;
+            }
+            else
+            {
+                int cum = totalData;
+                for (int i = 0; i < 4; i++)
+                {
+                    pm[i] = (uint)(32 + cum);
+                    int idx = mips.Count - 1 - i;
+                    if (idx >= 0) cum -= mips[idx].Length;
+                }
             }
 
             using (var ms = new MemoryStream())

@@ -121,7 +121,7 @@ namespace Mc2Iw4x.Models
                     break;
                 case "Clear Day":
                     SkyImage = "sky_mp_bailout_ft";
-                    AmbientSound = "";
+                    AmbientSound = "ambient_mp_estate";
                     EnableSnowFx = false;
                     EnableRainFx = false;
                     EnableFog = true;
@@ -130,7 +130,7 @@ namespace Mc2Iw4x.Models
                     break;
                 case "Overcast Fog":
                     SkyImage = "sky_sp_cliffhanger_ft";
-                    AmbientSound = "";
+                    AmbientSound = "ambient_mp_rural";
                     EnableSnowFx = false;
                     EnableRainFx = false;
                     EnableFog = true;
@@ -139,7 +139,7 @@ namespace Mc2Iw4x.Models
                     break;
                 case "Indoor / Dungeon":
                     SkyImage = "sky_sp_cliffhanger_ft";
-                    AmbientSound = "";
+                    AmbientSound = "ambient_gulag_hall_int0";
                     EnableSnowFx = false;
                     EnableRainFx = false;
                     EnableFog = true;

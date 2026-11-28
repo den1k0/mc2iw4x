@@ -521,11 +521,12 @@ namespace Mc2Iw4x.Geometry
                             continue;
                         }
 
-                        // Doors (exact facing + hinge + open with solid collision)
+                        // Doors (exact facing + hinge + open, 1:1 edge UVs, and walkable clearance when open!)
                         if (MaterialCatalog.IsDoor(n))
                         {
                             int m = _cat.GetFaceMat(bs, 2, false);
                             float th = 3.0f * px;
+                            float colTh = bs.Open ? 2.0f : th; // 36 - 2 = 34 > 30 MW2 player width so players pass smoothly through 1-block open doors!
                             string panelEdge = bs.Facing;
                             if (bs.Open)
                             {
@@ -535,13 +536,51 @@ namespace Mc2Iw4x.Geometry
                                 else if (bs.Facing == "east") panelEdge = rHinge ? "north" : "south";
                                 else panelEdge = rHinge ? "south" : "north";
                             }
-                            Vec3 dMin, dMax;
-                            if (panelEdge == "east") { dMin = new Vec3(x0, y0, z0); dMax = new Vec3(x0 + th, y1, z1); }
-                            else if (panelEdge == "west") { dMin = new Vec3(x1 - th, y0, z0); dMax = new Vec3(x1, y1, z1); }
-                            else if (panelEdge == "south") { dMin = new Vec3(x0, y1 - th, z0); dMax = new Vec3(x1, y1, z1); }
-                            else { dMin = new Vec3(x0, y0, z0); dMax = new Vec3(x1, y0 + th, z1); }
-                            EmitBoxExactUV(m, dMin, dMax, 0, 0, 1, 1, 0, 0, 3f/16f, 1, 0, 0, 3f/16f, 1);
-                            _extraColBoxes.Add(new ColBox { Min = dMin, Max = dMax, MatIdx = cm });
+                            Vec3 dMin, dMax, cMin, cMax;
+                            bool alongY = (panelEdge == "east" || panelEdge == "west");
+                            if (panelEdge == "east")
+                            {
+                                dMin = new Vec3(x0, y0, z0); dMax = new Vec3(x0 + th, y1, z1);
+                                cMin = new Vec3(x0, y0, z0); cMax = new Vec3(x0 + colTh, y1, z1);
+                            }
+                            else if (panelEdge == "west")
+                            {
+                                dMin = new Vec3(x1 - th, y0, z0); dMax = new Vec3(x1, y1, z1);
+                                cMin = new Vec3(x1 - colTh, y0, z0); cMax = new Vec3(x1, y1, z1);
+                            }
+                            else if (panelEdge == "south")
+                            {
+                                dMin = new Vec3(x0, y1 - th, z0); dMax = new Vec3(x1, y1, z1);
+                                cMin = new Vec3(x0, y1 - colTh, z0); cMax = new Vec3(x1, y1, z1);
+                            }
+                            else
+                            {
+                                dMin = new Vec3(x0, y0, z0); dMax = new Vec3(x1, y0 + th, z1);
+                                cMin = new Vec3(x0, y0, z0); cMax = new Vec3(x1, y0 + colTh, z1);
+                            }
+                            float dx0 = dMin.X, dy0 = dMin.Y, dz0 = dMin.Z, dx1 = dMax.X, dy1 = dMax.Y, dz1 = dMax.Z;
+                            float eU = 3f / 16f;
+                            if (alongY)
+                            {
+                                // Broad faces (+X, -X) get full 0..1 width; thin 3px edges (+Y, -Y, +Z, -Z) get exact 3/16 edge strip!
+                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy1, dz1), new Vec3(dx1, dy0, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy0, dz0), new Vec3(dx0, dy0, dz1), new Vec3(dx0, dy1, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy0, dz1), new Vec3(dx0, dy0, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dz0), new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy1, dz1), new Vec3(dx1, dy1, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dz1), new Vec3(dx1, dy0, dz1), new Vec3(dx1, dy1, dz1), new Vec3(dx0, dy1, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx0, dy0, dz0), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, -1));
+                            }
+                            else
+                            {
+                                // Broad faces (+Y, -Y) get full 0..1 width; thin 3px edges (+X, -X, +Z, -Z) get exact 3/16 edge strip!
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy0, dz1), new Vec3(dx0, dy0, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dz0), new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy1, dz1), new Vec3(dx1, dy1, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy1, dz1), new Vec3(dx1, dy0, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy0, dz0), new Vec3(dx0, dy0, dz1), new Vec3(dx0, dy1, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dz1), new Vec3(dx1, dy0, dz1), new Vec3(dx1, dy1, dz1), new Vec3(dx0, dy1, dz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx0, dy0, dz0), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                            }
+                            _extraColBoxes.Add(new ColBox { Min = cMin, Max = cMax, MatIdx = cm });
                             continue;
                         }
 
@@ -959,9 +998,22 @@ namespace Mc2Iw4x.Geometry
                         else if (n == "minecraft:stonecutter")
                         {
                             int mT = _cat.GetFaceMat(bs, 0, false), mB = _cat.GetFaceMat(bs, 1, false), mS = _cat.GetFaceMat(bs, 2, false), mSaw = _cat.GetFaceMat(bs, 5, false);
-                            EmitBox6(mT, mB, mS, mS, mS, mS, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + 9*px));
-                            EmitQuadExactUV(mSaw, new Vec3(x0 + px, ym, z0 + 9*px), new Vec3(x1 - px, ym, z0 + 9*px), new Vec3(x1 - px, ym, z1), new Vec3(x0 + px, ym, z1), 0, 7f/16f, 1, 7f/16f, 1, 0, 0, 0, new Vec3(0, -1, 0));
-                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z0 + 9*px), MatIdx = MaterialCatalog.CMAT_ROCK });
+                            float zBase = z0 + 9*px;
+                            // stonecutter_side.png has opaque base in rows 7..15 (v=7/16..1); top/bottom use full 0..1!
+                            EmitQuadExactUV(mT, new Vec3(x0, y0, zBase), new Vec3(x1, y0, zBase), new Vec3(x1, y1, zBase), new Vec3(x0, y1, zBase), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                            EmitQuadExactUV(mB, new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                            float sv0 = 7f / 16f;
+                            EmitQuadExactUV(mS, new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, zBase), new Vec3(x1, y0, zBase), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(1, 0, 0));
+                            EmitQuadExactUV(mS, new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, zBase), new Vec3(x0, y1, zBase), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(-1, 0, 0));
+                            EmitQuadExactUV(mS, new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, zBase), new Vec3(x0, y0, zBase), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(0, -1, 0));
+                            EmitQuadExactUV(mS, new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, zBase), new Vec3(x1, y1, zBase), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(0, 1, 0));
+                            // stonecutter_saw.png frame 0 has the 7px saw blade in rows 9..15 (v=9/16..1)!
+                            float sawV0 = 9f / 16f;
+                            if (bs.Facing == "east" || bs.Facing == "west")
+                                EmitQuadExactUV(mSaw, new Vec3(xm, y0 + px, zBase), new Vec3(xm, y1 - px, zBase), new Vec3(xm, y1 - px, z1), new Vec3(xm, y0 + px, z1), 0, 1, 1, 1, 1, sawV0, 0, sawV0, new Vec3(1, 0, 0));
+                            else
+                                EmitQuadExactUV(mSaw, new Vec3(x0 + px, ym, zBase), new Vec3(x1 - px, ym, zBase), new Vec3(x1 - px, ym, z1), new Vec3(x0 + px, ym, z1), 0, 1, 1, 1, 1, sawV0, 0, sawV0, new Vec3(0, -1, 0));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, zBase), MatIdx = MaterialCatalog.CMAT_ROCK });
                         }
                         else if (n == "minecraft:lectern")
                         {
