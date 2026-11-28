@@ -31,10 +31,12 @@ namespace Mc2Iw4x.Pipeline
             progress?.Invoke(5);
             ct.ThrowIfCancellationRequested();
 
-            // Step 1: Ensure template dumps exist
+            // Step 1: Ensure complete template dumps exist (re-dump if missing or interrupted)
             string tplDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", cfg.TemplateZone);
-            if (!Directory.Exists(tplDump))
+            string tplSentinel = Path.Combine(tplDump, "materials", "wc", "sky_school.iw4x.json");
+            if (!File.Exists(tplSentinel))
             {
+                if (Directory.Exists(tplDump)) Directory.Delete(tplDump, true);
                 log?.Invoke($"[1/6] Dumping template zone '{cfg.TemplateZone}'...");
                 int rc = ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone " + cfg.TemplateZone, log, ct);
                 if (rc != 0 || !Directory.Exists(tplDump))
@@ -43,8 +45,10 @@ namespace Mc2Iw4x.Pipeline
             if (cfg.EnableSnowFx)
             {
                 string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
-                if (!Directory.Exists(derailDump))
+                string derailSentinel = Path.Combine(derailDump, "fx", "snow", "snow_spiral_runner.iw4x.json");
+                if (!File.Exists(derailSentinel))
                 {
+                    if (Directory.Exists(derailDump)) Directory.Delete(derailDump, true);
                     log?.Invoke("[1/6] Dumping 'mp_derail' for snow ambient FX...");
                     int rc = ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_derail", log, ct);
                     if (rc != 0 || !Directory.Exists(derailDump))

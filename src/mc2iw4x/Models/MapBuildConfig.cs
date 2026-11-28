@@ -140,12 +140,18 @@ namespace Mc2Iw4x.Models
                 string appData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData);
                 string versionsDir = Path.Combine(appData, ".minecraft", "versions");
                 if (!Directory.Exists(versionsDir)) return "";
-                var candidates = Directory.GetDirectories(versionsDir)
+                var allJars = Directory.GetDirectories(versionsDir)
                     .Select(d => Path.Combine(d, Path.GetFileName(d) + ".jar"))
                     .Where(File.Exists)
                     .OrderByDescending(f => new FileInfo(f).LastWriteTimeUtc)
                     .ToList();
-                return candidates.FirstOrDefault() ?? "";
+                // Prefer vanilla release client JARs over mod-loader wrapper JARs (fabric/forge/optifine/neoforge)
+                var vanilla = allJars.FirstOrDefault(f =>
+                {
+                    string name = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                    return !name.Contains("fabric") && !name.Contains("forge") && !name.Contains("optifine") && !name.Contains("quilt");
+                });
+                return vanilla ?? allJars.FirstOrDefault() ?? "";
             }
             catch { return ""; }
         }
