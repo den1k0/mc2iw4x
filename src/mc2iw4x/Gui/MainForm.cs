@@ -96,15 +96,12 @@ namespace Mc2Iw4x.Gui
 
             topBar.Controls.AddRange(new Control[] { lblTitle, lblSub, btnLoadPreset, btnSavePreset });
 
-            // Main split container
+            // Main split container (apply SplitterDistance & MinSizes in Load after initial layout!)
             var split = new SplitContainer
             {
                 Dock = DockStyle.Fill,
-                SplitterDistance = 420,
                 SplitterWidth = 6,
-                BackColor = BgDark,
-                Panel1MinSize = 360,
-                Panel2MinSize = 420
+                BackColor = BgDark
             };
 
             // Left panel: configuration form
@@ -172,9 +169,21 @@ namespace Mc2Iw4x.Gui
             {
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
-                SplitterDistance = 285,
                 SplitterWidth = 6,
                 BackColor = BgDark
+            };
+            Load += (s, e) =>
+            {
+                try
+                {
+                    split.Panel1MinSize = 360;
+                    split.Panel2MinSize = 420;
+                    split.SplitterDistance = 420;
+                    rightSplit.Panel1MinSize = 180;
+                    rightSplit.Panel2MinSize = 180;
+                    rightSplit.SplitterDistance = Math.Max(180, Math.Min(rightSplit.Height - 200, 285));
+                }
+                catch { }
             };
 
             // Top right: NBT placements
