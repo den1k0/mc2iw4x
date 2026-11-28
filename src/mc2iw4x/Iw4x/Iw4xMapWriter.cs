@@ -1,0 +1,671 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using Mc2Iw4x.Geometry;
+using Mc2Iw4x.Models;
+using Mc2Iw4x.Textures;
+
+namespace Mc2Iw4x.Iw4x
+{
+    public static class Iw4xMapWriter
+    {
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        public static void WriteAll(MapBuildConfig cfg, MinecraftWorldVolume vol, MaterialCatalog cat, WorldMesher mesher, MeshBuildResult mesh, Action<string> log = null)
+        {
+            string mapName = MapBuildConfig.SanitizeMapName(cfg.MapName);
+            string modSrc = Path.Combine(cfg.Iw4xDir, "mods", mapName + "_src");
+            string zoneSource = Path.Combine(cfg.Iw4xDir, "zone_source");
+            string userMapDir = Path.Combine(cfg.Iw4xDir, "usermaps", mapName);
+            string dumpDir = Path.Combine(cfg.Iw4xDir, "userraw", "dump", cfg.TemplateZone);
+            string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
+
+            if (!Directory.Exists(dumpDir))
+                throw new DirectoryNotFoundException($"Template zone dump not found: {dumpDir}");
+
+            if (Directory.Exists(modSrc)) Directory.Delete(modSrc, true);
+            foreach (var d in new[] { "clipmap","comworld","fx/snow","fx/misc","fxworld","gameworld","gfxworld","images","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","vision","techsets","techniques","vs","ps","decl" })
+                Directory.CreateDirectory(Path.Combine(modSrc, d));
+            Directory.CreateDirectory(zoneSource);
+            Directory.CreateDirectory(userMapDir);
+
+            // 1. Copy snow FX shaders/assets from mp_derail dump if snow FX enabled
+            if (cfg.EnableSnowFx && Directory.Exists(derailDump))
+            {
+                foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
+                {
+                    string src = Path.Combine(derailDump, folder), dst = Path.Combine(modSrc, folder);
+                    if (Directory.Exists(src))
+                        foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
+                }
+                string fxSrc = Path.Combine(derailDump, "fx", "snow");
+                if (Directory.Exists(fxSrc))
+                    foreach (var f in Directory.GetFiles(fxSrc)) File.Copy(f, Path.Combine(modSrc, "fx", "snow", Path.GetFileName(f)), true);
+                string noEff = Path.Combine(derailDump, "fx", "misc", "no_effect.iw4x.json");
+                if (File.Exists(noEff)) File.Copy(noEff, Path.Combine(modSrc, "fx", "misc", "no_effect.iw4x.json"), true);
+                foreach (var sm in new[] { "cloud_snowflake01_sort", "gfx_snow_flake", "gfx_snow_sheet", "gfx_smk_white_atlas", "gfx_smk_white_atlas_z3", "gfx_smk_white_atlas_add_sa_z5", "gfx_wind_hl_atlas_z20_godray", "gfx_fog_ground_atlas_z64_nofog_outdoor" })
+                {
+                    string mf = Path.Combine(derailDump, "materials", sm + ".iw4x.json");
+                    if (File.Exists(mf)) File.Copy(mf, Path.Combine(modSrc, "materials", sm + ".iw4x.json"), true);
+                }
+            }
+
+            // Copy world shaders/techsets from template zone dump
+            foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
+            {
+                string src = Path.Combine(dumpDir, folder), dst = Path.Combine(modSrc, folder);
+                if (Directory.Exists(src))
+                    foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
+            }
+
+            // 2. Write speculars, minimap, loadscreen, and all packed .iwi files + .iwd
+            {
+                byte[] matte = new byte[16 * 16 * 4]; for (int i = 0; i < matte.Length; i += 4) { matte[i] = 20; matte[i + 1] = 20; matte[i + 2] = 20; matte[i + 3] = 20; }
+                cat.IwiFiles[cat.SpecMatteName + ".iwi"] = IwiWriter.BuildIwiRGBA(16, 16, matte, false);
+                byte[] glossy = new byte[16 * 16 * 4]; for (int i = 0; i < glossy.Length; i += 4) { glossy[i] = 140; glossy[i + 1] = 140; glossy[i + 2] = 145; glossy[i + 3] = 155; }
+                cat.IwiFiles[cat.SpecGlossName + ".iwi"] = IwiWriter.BuildIwiRGBA(16, 16, glossy, false);
+            }
+            cat.IwiFiles["compass_map_" + mapName + ".iwi"] = IwiWriter.BuildIwiRGBA(512, 512, MinimapRenderer.Render(512, vol, cat, false), true);
+            cat.IwiFiles["loadscreen_" + mapName + ".iwi"] = IwiWriter.BuildIwiRGBA(512, 512, MinimapRenderer.Render(512, vol, cat, true), true);
+
+            foreach (var kv in cat.IwiFiles)
+                File.WriteAllBytes(Path.Combine(modSrc, "images", kv.Key), kv.Value);
+
+            string iwdPath = Path.Combine(userMapDir, mapName + ".iwd");
+            if (File.Exists(iwdPath)) File.Delete(iwdPath);
+            using (var zip = ZipFile.Open(iwdPath, ZipArchiveMode.Create))
+                foreach (var kv in cat.IwiFiles)
+                {
+                    var e = zip.CreateEntry("images/" + kv.Key, CompressionLevel.Optimal);
+                    using (var s = e.Open()) s.Write(kv.Value, 0, kv.Value.Length);
+                }
+
+            // Write lightmaps, reflection probes, and $outdoor (NEVER override $identitynormalmap!)
+            {
+                byte[] outdoor = new byte[64 * 64]; for (int i = 0; i < outdoor.Length; i++) outdoor[i] = 255;
+                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "$outdoor.iw4xImage"), 3, 1, 1, 64, 64, 1, 0x32, outdoor);
+                byte[] lmPri = new byte[64 * 64]; for (int i = 0; i < lmPri.Length; i++) lmPri[i] = 212;
+                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_primary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x32, lmPri);
+                byte[] lmSec = new byte[64 * 64 * 4]; for (int i = 0; i < lmSec.Length; i += 4) { lmSec[i] = 214; lmSec[i + 1] = 212; lmSec[i + 2] = 210; lmSec[i + 3] = 255; }
+                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_secondary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x15, lmSec);
+                byte[] cube = IwiWriter.GenerateProceduralCubemap64(cfg.EnableSnowFx || cfg.BiomePreset == "Snowy Taiga");
+                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "reflection_probe0.iw4xImage"), 5, 1, 1, 64, 64, 1, 0x15, cube);
+                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "reflection_probe1.iw4xImage"), 5, 1, 1, 64, 64, 1, 0x15, cube);
+            }
+
+            // 3. Write Material JSONs from template zone
+            string matSmpTpl = File.ReadAllText(Path.Combine(dumpDir, "materials", "wc", "ch_trim_stainlessteel_1_wet.iw4x.json"));
+            string matTransTpl = File.ReadAllText(Path.Combine(dumpDir, "materials", "wc", "mtl_glass_clear_test.iw4x.json"));
+            string skyTpl = File.ReadAllText(Path.Combine(dumpDir, "materials", "wc", "sky_school.iw4x.json"));
+            string uiTplPath = Path.Combine(dumpDir, "materials", "compass_map_" + cfg.TemplateZone + ".iw4x.json");
+            if (!File.Exists(uiTplPath))
+                uiTplPath = Directory.GetFiles(Path.Combine(dumpDir, "materials"), "compass_map_*.iw4x.json").First();
+            string uiTpl = File.ReadAllText(uiTplPath);
+            string uiTplMatName = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(uiTplPath));
+
+            Func<int, string> surfBits = st =>
+            {
+                char[] c = new char[32]; for (int i = 0; i < 32; i++) c[i] = '0';
+                if (st >= 1 && st <= 31) c[31 - (st - 1)] = '1';
+                return new string(c);
+            };
+
+            var usedMatIds = new HashSet<int>();
+            foreach (var fs in mesh.Surfaces) usedMatIds.Add(fs.MatIdx);
+
+            foreach (int mid in usedMatIds)
+            {
+                var md = cat.Materials[mid];
+                if (md.IsSky)
+                {
+                    string skyFile = Path.Combine(modSrc, "materials", "wc", md.MatName.Substring(3) + ".iw4x.json");
+                    File.WriteAllText(skyFile, skyTpl.Replace("\"wc/sky_school\"", "\"" + md.MatName + "\"").Replace("\"sp_school_ft\"", "\"" + cfg.SkyImage + "\""), Encoding.ASCII);
+                    continue;
+                }
+                string spec = md.IsGlossy ? cat.SpecGlossName : cat.SpecMatteName;
+                string env = md.IsGlossy ? "0.06, 0.45, 3.5, 1.2" : "0.01, 0.06, 1.5, 1.0";
+                string json;
+                if (md.IsTransparent)
+                {
+                    json = matTransTpl
+                        .Replace("\"wc/mtl_glass_clear_test\"", "\"" + md.MatName + "\"")
+                        .Replace("\"transparent_dirty_test\"", "\"" + md.ImageName + "\"")
+                        .Replace("\"~white_dirty-rgbl-11\"", "\"" + spec + "\"")
+                        .Replace("0.3499999940395355, 0.800000011920929, 7.0, 1.375", env)
+                        .Replace("\"00000000000000000000000100000000\"", "\"" + surfBits(md.SurfType) + "\"");
+                    if (md.IsDoubleSided) json = json.Replace("\"cullFace\": \"back\"", "\"cullFace\": \"none\"");
+                    if (md.IsCutout)
+                    {
+                        int splitIdx = json.IndexOf("\"blendOpAlpha\": 0");
+                        if (splitIdx > 0)
+                        {
+                            string head = json.Substring(0, splitIdx)
+                                .Replace("\"alphaTest\": \">0\"", "\"alphaTest\": \">=128\"")
+                                .Replace("\"depthWrite\": false", "\"depthWrite\": true")
+                                .Replace("\"blendOpRgb\": 1", "\"blendOpRgb\": 0")
+                                .Replace("\"blendOpAlpha\": 1", "\"blendOpAlpha\": 0")
+                                .Replace("\"srcBlendRgb\": 5", "\"srcBlendRgb\": 2")
+                                .Replace("\"dstBlendRgb\": 6", "\"dstBlendRgb\": 1");
+                            string tail = json.Substring(splitIdx).Replace("\"alphaTest\": \">0\"", "\"alphaTest\": \">=128\"");
+                            json = head + tail;
+                        }
+                    }
+                    else
+                    {
+                        json = json.Replace("\"dstBlendRgb\": 6,\r\n            \"gammaWrite\": false,\r\n            \"polygonOffset\": 0,\r\n            \"polymodeLine\": false,\r\n            \"srcBlendRgb\": 2,",
+                                            "\"dstBlendRgb\": 6,\r\n            \"gammaWrite\": false,\r\n            \"polygonOffset\": 0,\r\n            \"polymodeLine\": false,\r\n            \"srcBlendRgb\": 5,");
+                        json = json.Replace("\"dstBlendRgb\": 6,\n            \"gammaWrite\": false,\n            \"polygonOffset\": 0,\n            \"polymodeLine\": false,\n            \"srcBlendRgb\": 2,",
+                                            "\"dstBlendRgb\": 6,\n            \"gammaWrite\": false,\n            \"polygonOffset\": 0,\n            \"polymodeLine\": false,\n            \"srcBlendRgb\": 5,");
+                    }
+                }
+                else
+                {
+                    json = matSmpTpl
+                        .Replace("\"wc/ch_trim_stainlessteel_1_wet\"", "\"" + md.MatName + "\"")
+                        .Replace("\"ch_trim_stainlessteel_1_col\"", "\"" + md.ImageName + "\"")
+                        .Replace("\"~$white-rgbl\"", "\"" + spec + "\"")
+                        .Replace("0.07000000029802322, 0.4000000059604645, 7.0, 1.375", env)
+                        .Replace("\"00000000000000000001000000000000\"", "\"" + surfBits(md.SurfType) + "\"");
+                }
+                File.WriteAllText(Path.Combine(modSrc, "materials", "wc", md.ImageName + ".iw4x.json"), json, Encoding.ASCII);
+            }
+
+            File.WriteAllText(Path.Combine(modSrc, "materials", "compass_map_" + mapName + ".iw4x.json"),
+                uiTpl.Replace("\"" + uiTplMatName + "\"", "\"compass_map_" + mapName + "\"").Replace("\"default\"", "\"compass_map_" + mapName + "\""), Encoding.ASCII);
+            File.WriteAllText(Path.Combine(modSrc, "materials", "$levelbriefing.iw4x.json"),
+                uiTpl.Replace("\"" + uiTplMatName + "\"", "\"$levelbriefing\"").Replace("\"default\"", "\"loadscreen_" + mapName + "\""), Encoding.ASCII);
+
+            // 4. Spawns, SnD Bomb Sites A & B, Care Package (*1..*6) & MapEnts
+            WriteEntitiesAndSubmodels(cfg, vol, mesher, mesh, modSrc, mapName, log);
+
+            // 5. fxworld, gameworld, comworld
+            string bspPath = $"maps/mp/{mapName}.d3dbsp";
+            File.WriteAllText(Path.Combine(modSrc, "fxworld", mapName + ".iw4x.json"),
+                $"{{\"version\":1,\"name\":\"{bspPath}\",\"glassSys\":{{\"time\":0,\"prevTime\":0,\"defCount\":0,\"pieceLimit\":0,\"pieceWordCount\":0,\"initPieceCount\":0,\"cellCount\":0,\"activePieceCount\":0,\"firstFreePiece\":65535,\"geoDataLimit\":0,\"geoDataCount\":0,\"initGeoDataCount\":0,\"defs\":[],\"initPieceStates\":[],\"initGeoData\":[]}}}}", Encoding.ASCII);
+            File.WriteAllText(Path.Combine(modSrc, "gameworld", mapName + ".iw4x.json"),
+                $"{{\"version\":1,\"name\":\"{bspPath}\",\"glassData\":{{\"glassPieces\":[],\"damageToWeaken\":0,\"damageToDestroy\":0,\"glassNames\":[]}}}}", Encoding.ASCII);
+
+            var sunDir = new Vec3(-0.62f, 0.48f, 0.62f).Normalized();
+            using (var fs = File.Create(Path.Combine(modSrc, "comworld", mapName + ".iw4xComWorld")))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(Encoding.ASCII.GetBytes("IW4xComW")); bw.Write((uint)0);
+                bw.Write((uint)1); bw.Write((int)1); bw.Write((uint)2); bw.Write((uint)1);
+                bw.Write(Encoding.ASCII.GetBytes(bspPath + "\0")); bw.Write(new byte[68]);
+                byte[] sun = new byte[68]; sun[0] = 1;
+                Buffer.BlockCopy(BitConverter.GetBytes(1.0f), 0, sun, 4, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(0.98f), 0, sun, 8, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(0.94f), 0, sun, 12, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(sunDir.X), 0, sun, 16, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(sunDir.Y), 0, sun, 20, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(sunDir.Z), 0, sun, 24, 4);
+                bw.Write(sun);
+            }
+
+            // 6. Write ClipMap JSON & GfxWorld binary
+            WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesh, modSrc);
+
+            // 7. Write GSC scripts, Vision, Zone CSVs, and Arena
+            WriteScriptsAndMetadata(cfg, vol, mesher, mapName, modSrc, zoneSource, userMapDir);
+
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd");
+        }
+
+        private static readonly Vec3[] SubHalfSizes = {
+            new Vec3(56, 56, 40),
+            new Vec3(92, 92, 56),
+            new Vec3(92, 92, 56),
+            new Vec3(92, 92, 56),
+            new Vec3(92, 92, 56),
+            new Vec3(24, 24, 24)
+        };
+        private static readonly int[] SubContents = { 134217729, 134217729, 134217729, 134217729, 134217729, 1 };
+        private static int _staticBrushCount;
+        private static int[] _subLbnIndices;
+
+        private static void WriteEntitiesAndSubmodels(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string modSrc, string mapName, Action<string> log)
+        {
+            int WX = vol.WX, WY = vol.WY, WZ = vol.WZ;
+            var world = vol.Blocks;
+
+            Func<float, float, float, bool> isFreeSpawn = (mx, my, mz) =>
+            {
+                int iy = (int)Math.Floor(my);
+                if (iy < 1 || iy >= WY - 3) return false;
+                float[] ds = { -0.45f, 0.0f, 0.45f };
+                foreach (float dx in ds) foreach (float dz in ds)
+                {
+                    int ix = (int)Math.Floor(mx + dx), iz = (int)Math.Floor(mz + dz);
+                    if (ix < 1 || ix >= WX - 1 || iz < 1 || iz >= WZ - 1) return false;
+                    for (int dy = 0; dy <= 2; dy++)
+                    {
+                        string bn = world[ix, iy + dy, iz].Name;
+                        if (bn == "minecraft:barrier") return false;
+                        if (!MaterialCatalog.IsAirLike(bn) && bn != "minecraft:snow" && !MaterialCatalog.IsCarpet(bn) && !MaterialCatalog.IsRail(bn) && !MaterialCatalog.IsDoor(bn) && !MaterialCatalog.IsCrossPlant(bn) && !MaterialCatalog.IsTorchOrSmall(bn))
+                            return false;
+                    }
+                }
+                // Check solid ground below
+                int gx = Math.Max(0, Math.Min(WX - 1, (int)Math.Floor(mx)));
+                int gz = Math.Max(0, Math.Min(WZ - 1, (int)Math.Floor(mz)));
+                string below = world[gx, iy - 1, gz].Name;
+                return !MaterialCatalog.IsAirLike(below) && below != "minecraft:water";
+            };
+
+            Func<float, float, NbtMarker> findWalkableNear = (tx, tz) =>
+            {
+                for (int rad = 0; rad < Math.Max(WX, WZ); rad += 2)
+                    for (int dx = -rad; dx <= rad; dx += Math.Max(1, rad))
+                        for (int dz = -rad; dz <= rad; dz += Math.Max(1, rad))
+                        {
+                            int ix = (int)Math.Round(tx) + dx, iz = (int)Math.Round(tz) + dz;
+                            if (ix < 2 || ix >= WX - 2 || iz < 2 || iz >= WZ - 2) continue;
+                            for (int iy = WY - 4; iy >= 1; iy--)
+                                if (isFreeSpawn(ix + 0.5f, iy, iz + 0.5f))
+                                    return new NbtMarker { Mx = ix + 0.5f, My = iy, Mz = iz + 0.5f };
+                        }
+                return new NbtMarker { Mx = WX * 0.5f, My = Math.Min(WY - 3, 6), Mz = WZ * 0.5f };
+            };
+
+            NbtMarker defAnchor = null, atkAnchor = null;
+            var nbtSpawns = new List<NbtMarker>();
+            var bombPlants = new List<NbtMarker>();
+            foreach (var mk in vol.Markers)
+            {
+                if (!string.IsNullOrEmpty(cfg.DefenderMarkerTag) && mk.Tag.Equals(cfg.DefenderMarkerTag, StringComparison.OrdinalIgnoreCase)) defAnchor = mk;
+                else if (!string.IsNullOrEmpty(cfg.AttackerMarkerTag) && mk.Tag.Equals(cfg.AttackerMarkerTag, StringComparison.OrdinalIgnoreCase)) atkAnchor = mk;
+                else if (!string.IsNullOrEmpty(cfg.DynamicSpawnMarkerTag) && mk.Tag.Equals(cfg.DynamicSpawnMarkerTag, StringComparison.OrdinalIgnoreCase)) nbtSpawns.Add(mk);
+                else if (!string.IsNullOrEmpty(cfg.BombSiteMarkerTag) && mk.Tag.Equals(cfg.BombSiteMarkerTag, StringComparison.OrdinalIgnoreCase)) bombPlants.Add(mk);
+            }
+
+            if (defAnchor == null) defAnchor = findWalkableNear(WX * 0.15f, WZ * 0.5f);
+            if (atkAnchor == null) atkAnchor = findWalkableNear(WX * 0.85f, WZ * 0.5f);
+
+            var ents = new StringBuilder();
+            ents.AppendLine("{\n\"classname\" \"worldspawn\"\n\"ambient\" \"0.22\"\n\"diffusefraction\" \"0.46\"\n\"suncolor\" \"1 0.98 0.94\"\n\"sundiffusecolor\" \"0.86 0.92 1\"\n\"sundirection\" \"-46 142 0\"\n\"sunlight\" \"1.05\"\n\"_color\" \"0.92 0.96 1\"\n}");
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"mp_global_intermission\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"26 -30 0\"\n}}", (int)mesher.MxToWx(WX * 0.25f), (int)mesher.MzToWy(WZ * 0.25f), (int)mesher.MyToWz(Math.Min(WY - 1, WY * 0.8f))));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"minimap_corner\"\n\"origin\" \"{0} {1} 0\"\n}}", (int)mesh.BxMin, (int)mesh.ByMin));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"minimap_corner\"\n\"origin\" \"{0} {1} 0\"\n}}", (int)mesh.BxMax, (int)mesh.ByMax));
+
+            Action<string, float, float, float, int> emitSpawn = (cls, mx, my, mz, yaw) =>
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"{0}\"\n\"origin\" \"{1} {2} {3}\"\n\"angles\" \"0 {4} 0\"\n}}",
+                    cls, (int)Math.Round(mesher.MxToWx(mx)), (int)Math.Round(mesher.MzToWy(mz)), (int)Math.Round(mesher.MyToWz(my)) + 16, yaw));
+
+            int defYaw = (int)Math.Round(Math.Atan2(mesher.MzToWy(atkAnchor.Mz) - mesher.MzToWy(defAnchor.Mz), mesher.MxToWx(atkAnchor.Mx) - mesher.MxToWx(defAnchor.Mx)) * 180.0 / Math.PI);
+            if (defYaw < 0) defYaw += 360;
+            int atkYaw = (defYaw + 180) % 360;
+            float[,] offsets = { {0,0}, {1.6f,0}, {-1.6f,0}, {0,1.6f}, {0,-1.6f}, {1.6f,1.6f}, {-1.6f,-1.6f}, {1.6f,-1.6f}, {-1.6f,1.6f}, {3.0f,0}, {0,3.0f}, {0,-3.0f}, {3.0f,1.6f}, {3.0f,-1.6f}, {4.5f,0}, {4.5f,1.6f}, {4.5f,-1.6f}, {2.5f,3.0f}, {2.5f,-3.0f} };
+
+            int defCount = 0;
+            for (int i = 0; i < offsets.GetLength(0) && defCount < 6; i++)
+            {
+                float sx = defAnchor.Mx + offsets[i, 0], sz = defAnchor.Mz + offsets[i, 1];
+                if (isFreeSpawn(sx, defAnchor.My, sz) || (i == 0 && defCount == 0))
+                {
+                    emitSpawn("mp_tdm_spawn_allies_start", sx, defAnchor.My, sz, defYaw);
+                    emitSpawn("mp_dom_spawn_allies_start", sx, defAnchor.My, sz, defYaw);
+                    emitSpawn("mp_sd_spawn_defender", sx, defAnchor.My, sz, defYaw);
+                    defCount++;
+                }
+            }
+            int atkCount = 0;
+            for (int i = 0; i < offsets.GetLength(0) && atkCount < 6; i++)
+            {
+                float sx = atkAnchor.Mx + offsets[i, 0], sz = atkAnchor.Mz + offsets[i, 1];
+                if (isFreeSpawn(sx, atkAnchor.My, sz) || (i == 0 && atkCount == 0))
+                {
+                    emitSpawn("mp_tdm_spawn_axis_start", sx, atkAnchor.My, sz, atkYaw);
+                    emitSpawn("mp_dom_spawn_axis_start", sx, atkAnchor.My, sz, atkYaw);
+                    emitSpawn("mp_sd_spawn_attacker", sx, atkAnchor.My, sz, atkYaw);
+                    atkCount++;
+                }
+            }
+
+            // If no dynamic spawn markers exist, auto-sample a grid of walkable points
+            if (nbtSpawns.Count < 4)
+            {
+                int stepX = Math.Max(6, WX / 5), stepZ = Math.Max(6, WZ / 5);
+                for (int gx = stepX; gx < WX - 3; gx += stepX)
+                    for (int gz = stepZ; gz < WZ - 3; gz += stepZ)
+                        for (int gy = WY - 4; gy >= 1; gy--)
+                            if (isFreeSpawn(gx + 0.5f, gy, gz + 0.5f))
+                            {
+                                nbtSpawns.Add(new NbtMarker { Mx = gx + 0.5f, My = gy, Mz = gz + 0.5f });
+                                break;
+                            }
+            }
+
+            var dynList = new List<NbtMarker> { defAnchor, atkAnchor };
+            dynList.AddRange(nbtSpawns);
+            float[,] nudges = { {0,0}, {0.6f,0}, {-0.6f,0}, {0,0.6f}, {0,-0.6f}, {1.2f,0}, {-1.2f,0}, {0,1.2f}, {0,-1.2f} };
+            foreach (var mk in dynList)
+            {
+                float sx = mk.Mx, sz = mk.Mz; bool ok = false;
+                for (int ni = 0; ni < nudges.GetLength(0); ni++)
+                    if (isFreeSpawn(mk.Mx + nudges[ni, 0], mk.My, mk.Mz + nudges[ni, 1])) { sx = mk.Mx + nudges[ni, 0]; sz = mk.Mz + nudges[ni, 1]; ok = true; break; }
+                if (!ok) continue;
+                int yaw = (int)Math.Round(Math.Atan2(mesher.MzToWy(WZ * 0.5f) - mesher.MzToWy(sz), mesher.MxToWx(WX * 0.5f) - mesher.MxToWx(sx)) * 180.0 / Math.PI);
+                if (yaw < 0) yaw += 360;
+                emitSpawn("mp_tdm_spawn", sx, mk.My, sz, yaw);
+                emitSpawn("mp_dm_spawn", sx, mk.My, sz, yaw);
+                emitSpawn("mp_dom_spawn", sx, mk.My, sz, yaw);
+            }
+
+            var bpB = bombPlants.Count > 0 ? bombPlants[0] : findWalkableNear(WX * 0.35f, WZ * 0.25f);
+            var bpA = bombPlants.Count > 1 ? bombPlants[1] : findWalkableNear(WX * 0.35f, WZ * 0.75f);
+            int bPickX = (int)Math.Round(mesher.MxToWx(atkAnchor.Mx - 1.5f)), bPickY = (int)Math.Round(mesher.MzToWy(atkAnchor.Mz)), bPickZ = (int)Math.Round(mesher.MyToWz(atkAnchor.My));
+            int sAX = (int)Math.Round(mesher.MxToWx(bpA.Mx + 0.5f)), sAY = (int)Math.Round(mesher.MzToWy(bpA.Mz + 0.5f)), sAZ = (int)Math.Round(mesher.MyToWz(bpA.My));
+            int sBX = (int)Math.Round(mesher.MxToWx(bpB.Mx + 0.5f)), sBY = (int)Math.Round(mesher.MzToWy(bpB.Mz + 0.5f)), sBZ = (int)Math.Round(mesher.MyToWz(bpB.My));
+
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_multiple\"\n\"targetname\" \"sd_bomb_pickup_trig\"\n\"script_gameobjectname\" \"sd\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*1\"\n}}", bPickX, bPickY, bPickZ + 36));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"sd_bomb\"\n\"script_gameobjectname\" \"sd\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", bPickX, bPickY, bPickZ + 4));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone\"\n\"script_gameobjectname\" \"bombzone\"\n\"script_label\" \"_a\"\n\"script_bombmode_original\" \"1\"\n\"target\" \"bombzone_a_vis\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*2\"\n}}", sAX, sAY, sAZ + 48));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"bombzone_a_vis\"\n\"target\" \"bombzone_a_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", sAX, sAY, sAZ + 54));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone_a_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*3\"\n}}", sAX, sAY, sAZ + 48));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone\"\n\"script_gameobjectname\" \"bombzone\"\n\"script_label\" \"_b\"\n\"script_bombmode_original\" \"1\"\n\"target\" \"bombzone_b_vis\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*4\"\n}}", sBX, sBY, sBZ + 48));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"bombzone_b_vis\"\n\"target\" \"bombzone_b_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", sBX, sBY, sBZ + 54));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone_b_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*5\"\n}}", sBX, sBY, sBZ + 48));
+            ents.AppendLine("{\n\"classname\" \"script_brushmodel\"\n\"targetname\" \"mc_carepackage_col\"\n\"origin\" \"0 0 -1000\"\n\"model\" \"*6\"\n}");
+            ents.AppendLine("{\n\"classname\" \"script_model\"\n\"targetname\" \"care_package\"\n\"target\" \"mc_carepackage_col\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"0 0 -1000\"\n}");
+
+            File.WriteAllText(Path.Combine(modSrc, "mapents", mapName + ".ents"), ents.ToString(), Encoding.ASCII);
+
+            _staticBrushCount = mesh.ColBoxes.Count;
+            _subLbnIndices = new int[SubHalfSizes.Length];
+            for (int s = 0; s < SubHalfSizes.Length; s++)
+            {
+                Vec3 hs = SubHalfSizes[s];
+                int bIdx = mesh.ColBoxes.Count;
+                mesh.ColBoxes.Add(new ColBox { Min = new Vec3(-hs.X, -hs.Y, -hs.Z), Max = new Vec3(hs.X, hs.Y, hs.Z), MatIdx = MaterialCatalog.CMAT_METAL });
+                int fbIdx = mesh.LeafBrushes.Count; mesh.LeafBrushes.Add(bIdx);
+                _subLbnIndices[s] = mesh.Lbns.Count;
+                mesh.Lbns.Add(new Lbn { BrushCount = 1, FirstBrushIdx = fbIdx, Contents = SubContents[s] });
+            }
+
+            log?.Invoke($"Spawns: {defCount} defenders, {atkCount} attackers, {dynList.Count} dynamic | SnD Site A=({sAX},{sAY},{sAZ}), Site B=({sBX},{sBY},{sBZ})");
+        }
+
+        private static void WriteClipMapAndGfxWorld(string mapName, string bspPath, MaterialCatalog cat, MeshBuildResult mesh, string modSrc)
+        {
+            // ClipMap JSON
+            using (var sw = new StreamWriter(Path.Combine(modSrc, "clipmap", mapName + ".iw4x.json"), false, Encoding.ASCII))
+            {
+                sw.WriteLine($"{{\n  \"version\": 3,\n  \"name\": \"{bspPath}\",\n  \"isInUse\": 1,\n  \"planes\": [");
+                for (int i = 0; i < mesh.BspPlanes.Count; i++)
+                    sw.WriteLine(string.Format(Inv, "    {{\"normal\":[{0},{1},{2}],\"dist\":{3},\"type\":{4}}}{5}",
+                        mesh.BspPlanes[i].Normal.X, mesh.BspPlanes[i].Normal.Y, mesh.BspPlanes[i].Normal.Z, mesh.BspPlanes[i].Dist, mesh.BspPlanes[i].Type, (i + 1 < mesh.BspPlanes.Count) ? "," : ""));
+                sw.WriteLine("  ],\n  \"staticModelList\": [],\n  \"materials\": [");
+                for (int i = 0; i < MaterialCatalog.CMAT_COUNT; i++)
+                    sw.WriteLine(string.Format(Inv, "    {{\"name\":\"{0}\",\"surfaceFlags\":{1},\"contents\":1}}{2}", MaterialCatalog.ClipMatNames[i], MaterialCatalog.ClipSurfaceFlags[i], (i + 1 < MaterialCatalog.CMAT_COUNT) ? "," : ""));
+                sw.WriteLine("  ],\n  \"brushsides\": [],\n  \"brushEdges\": [2,4,3,5,5,3,4,2,5,1,4,0,0,4,1,5,0,2,1,3,3,1,2,0],\n  \"nodes\": [");
+                for (int i = 0; i < mesh.BspNodes.Count; i++)
+                    sw.WriteLine(string.Format(Inv, "    {{\"plane\":\"#{0}\",\"children\":[{1},{2}]}}{3}", mesh.BspNodes[i].PlaneIdx, mesh.BspNodes[i].Left, mesh.BspNodes[i].Right, (i + 1 < mesh.BspNodes.Count) ? "," : ""));
+                sw.WriteLine("  ],\n  \"leafs\": [");
+                for (int i = 0; i < mesh.BspLeafs.Count; i++)
+                {
+                    var lf = mesh.BspLeafs[i];
+                    sw.WriteLine(string.Format(Inv, "    {{\"firstCollAabbIndex\":0,\"collAabbCount\":0,\"brushContents\":{0},\"terrainContents\":0,\"leafBrushNode\":{1},\"bounds\":{{\"midPoint\":[{2},{3},{4}],\"halfSize\":[{5},{6},{7}]}}}}{8}",
+                        lf.Contents, lf.LbnIdx, lf.Bounds.Mid.X, lf.Bounds.Mid.Y, lf.Bounds.Mid.Z, lf.Bounds.Half.X, lf.Bounds.Half.Y, lf.Bounds.Half.Z, (i + 1 < mesh.BspLeafs.Count) ? "," : ""));
+                }
+                sw.WriteLine("  ],");
+                sw.Write("  \"leafbrushes\": [");
+                for (int i = 0; i < mesh.LeafBrushes.Count; i++) { if (i > 0) sw.Write(","); sw.Write(mesh.LeafBrushes[i]); }
+                sw.WriteLine("],\n  \"leafbrushNodes\": [");
+                for (int i = 0; i < mesh.Lbns.Count; i++)
+                {
+                    var lb = mesh.Lbns[i];
+                    if (lb.BrushCount == 0) sw.WriteLine(string.Format(Inv, "    {{\"axis\":0,\"leafBrushCount\":0,\"contents\":0,\"data\":{{\"dist\":0.0,\"range\":0.0,\"childOffset\":[0,0]}}}}{0}", (i + 1 < mesh.Lbns.Count) ? "," : ""));
+                    else sw.WriteLine(string.Format(Inv, "    {{\"axis\":0,\"leafBrushCount\":{0},\"contents\":{1},\"data\":\"#{2}\"}}{3}", lb.BrushCount, lb.Contents, lb.FirstBrushIdx, (i + 1 < mesh.Lbns.Count) ? "," : ""));
+                }
+                sw.WriteLine("  ],\n  \"leafsurfaces\": [],\"verts\": [],\"triIndices\": [],\"triEdgeIsWalkable\": [],\"borders\": [],\"partitions\": [],\"aabbTrees\": [],");
+                float wr = mesh.WorldBounds.Half.Length();
+                sw.WriteLine("  \"cmodels\": [");
+                sw.WriteLine(string.Format(Inv, "    {{\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}},\"radius\":{6},\"leaf\":{{\"firstCollAabbIndex\":0,\"collAabbCount\":0,\"brushContents\":0,\"terrainContents\":0,\"leafBrushNode\":0,\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[0,0,0]}}}}}},",
+                    mesh.WorldBounds.Mid.X, mesh.WorldBounds.Mid.Y, mesh.WorldBounds.Mid.Z, mesh.WorldBounds.Half.X, mesh.WorldBounds.Half.Y, mesh.WorldBounds.Half.Z, wr));
+                for (int s = 0; s < SubHalfSizes.Length; s++)
+                {
+                    Vec3 hs = SubHalfSizes[s];
+                    float sr = hs.Length();
+                    sw.WriteLine(string.Format(Inv, "    {{\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[{0},{1},{2}]}},\"radius\":{3},\"leaf\":{{\"firstCollAabbIndex\":0,\"collAabbCount\":0,\"brushContents\":{4},\"terrainContents\":0,\"leafBrushNode\":{5},\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[{0},{1},{2}]}}}}}}{6}",
+                        hs.X, hs.Y, hs.Z, sr, SubContents[s], _subLbnIndices[s], (s + 1 < SubHalfSizes.Length) ? "," : ""));
+                }
+                sw.WriteLine("  ],\n  \"brushes\": [");
+                for (int i = 0; i < mesh.ColBoxes.Count; i++)
+                    sw.WriteLine(string.Format(Inv, "    {{\"glassPieceIndex\":0,\"numsides\":0,\"baseAdjacentSide\":\"#0\",\"axialMaterialNum\":[[{0},{0},{0}],[{0},{0},{0}]],\"firstAdjacentSideOffsets\":[[0,8,16],[4,12,20]],\"edgeCount\":[[4,4,4],[4,4,4]]}}{1}",
+                        mesh.ColBoxes[i].MatIdx, (i + 1 < mesh.ColBoxes.Count) ? "," : ""));
+                sw.WriteLine("  ],\n  \"brushBounds\": [");
+                for (int i = 0; i < mesh.ColBoxes.Count; i++)
+                {
+                    var bb = Bounds.FromMinMax(mesh.ColBoxes[i].Min, mesh.ColBoxes[i].Max);
+                    sw.WriteLine(string.Format(Inv, "    {{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}}{6}",
+                        bb.Mid.X, bb.Mid.Y, bb.Mid.Z, bb.Half.X, bb.Half.Y, bb.Half.Z, (i + 1 < mesh.ColBoxes.Count) ? "," : ""));
+                }
+                sw.WriteLine("  ],");
+                sw.Write("  \"brushContents\": [");
+                for (int i = 0; i < mesh.ColBoxes.Count; i++) { if (i > 0) sw.Write(","); sw.Write((i >= _staticBrushCount) ? SubContents[i - _staticBrushCount] : 1); }
+                sw.WriteLine("],");
+                sw.Write($"  \"mapEnts\": {{\"name\":\"{bspPath}\",\"trigger\":{{\"models\":[{{\"contents\":0,\"hullCount\":1,\"firstHull\":0}}");
+                for (int s = 0; s < SubHalfSizes.Length; s++)
+                    sw.Write(string.Format(Inv, ",{{\"contents\":{0},\"hullCount\":1,\"firstHull\":{1}}}", SubContents[s], s + 1));
+                sw.Write(string.Format(Inv, "],\"hulls\":[{{\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}},\"contents\":0,\"slabCount\":0,\"firstSlab\":0}}",
+                    mesh.WorldBounds.Mid.X, mesh.WorldBounds.Mid.Y, mesh.WorldBounds.Mid.Z, mesh.WorldBounds.Half.X, mesh.WorldBounds.Half.Y, mesh.WorldBounds.Half.Z));
+                for (int s = 0; s < SubHalfSizes.Length; s++)
+                    sw.Write(string.Format(Inv, ",{{\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[{0},{1},{2}]}},\"contents\":{3},\"slabCount\":0,\"firstSlab\":0}}",
+                        SubHalfSizes[s].X, SubHalfSizes[s].Y, SubHalfSizes[s].Z, SubContents[s]));
+                sw.WriteLine("],\"slabs\":[]},\"stages\":[{\"name\":\"stage 0\",\"origin\":[0,0,0],\"triggerIndex\":1024,\"sunPrimaryLightIndex\":1}]},");
+                sw.WriteLine("  \"smodelNodes\": [{\"bounds\":{\"midPoint\":[0,0,0],\"halfSize\":[0,0,0]},\"firstChild\":0,\"childCount\":0}],");
+                sw.WriteLine("  \"dynEntities\": [null, null],\n  \"checksum\": 0\n}");
+            }
+
+            // GfxWorld binary (all 15 runtime pointers non-null, modelCount = 7)
+            using (var fs = File.Create(Path.Combine(modSrc, "gfxworld", mapName + ".iw4xGfxWorld")))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(Encoding.ASCII.GetBytes("IW4xGfxW")); bw.Write((uint)1);
+                byte[] hdr = new byte[628];
+                Action<int, uint> setU32 = (off, val) => Buffer.BlockCopy(BitConverter.GetBytes(val), 0, hdr, off, 4);
+                Action<int, int> setI32 = (off, val) => Buffer.BlockCopy(BitConverter.GetBytes(val), 0, hdr, off, 4);
+                Action<int, ushort> setU16 = (off, val) => Buffer.BlockCopy(BitConverter.GetBytes(val), 0, hdr, off, 2);
+                Action<int, float> setF32 = (off, val) => Buffer.BlockCopy(BitConverter.GetBytes(val), 0, hdr, off, 4);
+
+                uint surfCount = (uint)mesh.Surfaces.Count;
+                uint surfVisWords = Math.Max(4u, ((surfCount + 127u) >> 7) * 4u);
+                float worldRadius = mesh.WorldBounds.Half.Length();
+
+                setU32(0x000, 1); setU32(0x004, 1); setI32(0x008, mesh.BspPlanes.Count); setI32(0x00C, 4);
+                setU32(0x010, surfCount); setI32(0x014, 1); setU32(0x018, 1); setU32(0x01C, 1); setU32(0x020, 2);
+                setU32(0x024, 6); setU32(0x028, 39); setU32(0x02C, 48); setU32(0x030, 43);
+                setI32(0x034, 1); setU32(0x038, 1); setU32(0x03C, 1); setU32(0x040, 1);
+                setU32(0x044, 1); setU32(0x048, 1); setU32(0x04C, 1);
+                setU32(0x050, 2); setU32(0x054, 1); setU32(0x058, 1); setU32(0x05C, 1);
+                setI32(0x060, 1); setU32(0x064, 1); setU32(0x068, 1); setU32(0x06C, 1);
+                setU32(0x070, 0); setU32(0x074, 0); setU32(0x078, (uint)mesh.AllVerts.Count); setU32(0x07C, 1); setU32(0x080, 0);
+                setU32(0x084, 4); setU32(0x088, 1); setU32(0x08C, 0); setU32(0x090, (uint)mesh.AllIndices.Count); setU32(0x094, 1);
+                hdr[0x098] = 0; setU32(0x09C, 1);
+                setU16(0x0A0, 4032); setU16(0x0A2, 4032); setU16(0x0A4, 2047);
+                setU16(0x0A6, 4160); setU16(0x0A8, 4160); setU16(0x0AA, 2047);
+                setU32(0x0AC, 1); setU32(0x0B0, 0); setU32(0x0B4, 1); setU32(0x0B8, 16); setU32(0x0BC, 1);
+                setU32(0x0C0, 129); setU32(0x0C4, 1); setU32(0x0C8, 2); setU32(0x0CC, 1);
+                setI32(0x0D0, 1 + SubHalfSizes.Length); setU32(0x0D4, 1);
+                setF32(0x0D8, mesh.WorldBounds.Mid.X); setF32(0x0DC, mesh.WorldBounds.Mid.Y); setF32(0x0E0, mesh.WorldBounds.Mid.Z);
+                setF32(0x0E4, mesh.WorldBounds.Half.X); setF32(0x0E8, mesh.WorldBounds.Half.Y); setF32(0x0EC, mesh.WorldBounds.Half.Z);
+                setU32(0x0F0, 0);
+                var usedMats = new List<string>();
+                foreach (var sf in mesh.Surfaces) { string mn = cat.Materials[sf.MatIdx].MatName; if (!usedMats.Contains(mn)) usedMats.Add(mn); }
+                setI32(0x0F4, usedMats.Count); setU32(0x0F8, 1);
+                setF32(0x15C + 0 * 4, 1.0f / 4096.0f); setF32(0x15C + 5 * 4, 1.0f / 4096.0f); setF32(0x15C + 10 * 4, 1.0f / 2048.0f);
+                setF32(0x15C + 12 * 4, 0.5f); setF32(0x15C + 13 * 4, 0.5f); setF32(0x15C + 14 * 4, 0.1f); setF32(0x15C + 15 * 4, 1.0f);
+                setU32(0x19C, 1); setU32(0x1A0, 1); setU32(0x1A4, 1); setU32(0x1B0, 1); setU32(0x1C0, 1); setU32(0x1C4, 1);
+                setU32(0x1C8, 0); setU32(0x1CC, surfCount); setU32(0x1D0, surfCount);
+                setU32(0x1D4, 0); setU32(0x1D8, surfCount); setU32(0x1DC, surfCount); setU32(0x1E0, surfCount);
+                setU32(0x1E4, surfCount); setU32(0x1E8, surfCount); setU32(0x1EC, surfCount); setU32(0x1F0, surfCount);
+                setU32(0x1F4, 4); setU32(0x1F8, surfVisWords);
+                setU32(0x1FC, 1); setU32(0x200, 1); setU32(0x204, 1); setU32(0x208, 1); setU32(0x20C, 1); setU32(0x210, 1);
+                setU32(0x214, 1); setU32(0x218, 0); setU32(0x21C, 1); setU32(0x220, 1); setU32(0x224, 0); setU32(0x228, 1); setU32(0x22C, 1); setU32(0x270, 0);
+                bw.Write(hdr);
+
+                bw.Write(Encoding.ASCII.GetBytes(bspPath + "\0")); bw.Write(Encoding.ASCII.GetBytes(mapName + "\0"));
+                bw.Write((int)1); bw.Write((uint)1); bw.Write((uint)1); bw.Write((uint)0xFFFFFFEBu); bw.Write((int)mesh.SkySurfIndex);
+                bw.Write(Encoding.ASCII.GetBytes(cat.Materials[mesh.Surfaces[mesh.SkySurfIndex].MatIdx].ImageName + "\0"));
+                foreach (var p in mesh.BspPlanes) { bw.Write(p.Normal.X); bw.Write(p.Normal.Y); bw.Write(p.Normal.Z); bw.Write(p.Dist); bw.Write((uint)p.Type); }
+                bw.Write((ushort)2); bw.Write((ushort)3); bw.Write((ushort)1); bw.Write((ushort)1);
+                bw.Write((int)1); bw.Write((uint)1);
+                bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
+                bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
+                bw.Write((ushort)0); bw.Write((ushort)surfCount); bw.Write((ushort)0); bw.Write((ushort)surfCount); bw.Write((ushort)0);
+                bw.Write((ushort)0); bw.Write((uint)0); bw.Write((int)0);
+                bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
+                bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
+                bw.Write((int)0); bw.Write((uint)0); bw.Write((byte)1); bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)0); bw.Write((uint)1); bw.Write((byte)1);
+                bw.Write((uint)1); bw.Write((uint)1);
+                bw.Write(Encoding.ASCII.GetBytes("*reflection_probe0\0")); bw.Write(Encoding.ASCII.GetBytes("*reflection_probe1\0"));
+                bw.Write(0f); bw.Write(0f); bw.Write(320f); bw.Write(0f); bw.Write(0f); bw.Write(320f);
+                bw.Write((uint)1); bw.Write((uint)1);
+                bw.Write(Encoding.ASCII.GetBytes("*lightmap0_primary\0")); bw.Write(Encoding.ASCII.GetBytes("*lightmap0_secondary\0"));
+                foreach (var v in mesh.AllVerts) { bw.Write(v.Pos.X); bw.Write(v.Pos.Y); bw.Write(v.Pos.Z); bw.Write(v.BinormalSign); bw.Write(v.Color); bw.Write(v.U); bw.Write(v.V); bw.Write(v.LmU); bw.Write(v.LmV); bw.Write(v.Normal); bw.Write(v.Tangent); }
+                bw.Write((uint)0);
+                foreach (var idx in mesh.AllIndices) bw.Write(idx);
+                for (int r = 0; r < 129; r++) bw.Write((ushort)0);
+                bw.Write((ushort)4032); bw.Write((ushort)129); bw.Write((ushort)2047); bw.Write((ushort)1);
+                bw.Write((uint)0); bw.Write((byte)129); bw.Write((byte)1); bw.Write((byte)0); bw.Write((byte)0);
+                for (int e = 0; e < 129; e++) { bw.Write((ushort)1); bw.Write((byte)1); bw.Write((byte)0); }
+                for (int ci = 0; ci < 2; ci++) for (int k = 0; k < 56; k++) { bw.Write((k < 28) ? (byte)138 : (byte)108); bw.Write((k < 28) ? (byte)142 : (byte)112); bw.Write((k < 28) ? (byte)150 : (byte)120); }
+                bw.Write(new byte[24]);
+                bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
+                bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
+                bw.Write(worldRadius); bw.Write((ushort)surfCount); bw.Write((ushort)0); bw.Write((ushort)surfCount); bw.Write((ushort)0);
+                for (int s = 0; s < SubHalfSizes.Length; s++)
+                {
+                    Vec3 hs = SubHalfSizes[s];
+                    float sr = hs.Length();
+                    bw.Write(new byte[24]);
+                    bw.Write(0f); bw.Write(0f); bw.Write(0f);
+                    bw.Write(hs.X); bw.Write(hs.Y); bw.Write(hs.Z);
+                    bw.Write(sr); bw.Write((ushort)0); bw.Write((ushort)0); bw.Write((ushort)0); bw.Write((ushort)0);
+                }
+                foreach (var mn in usedMats) { bw.Write((uint)1); bw.Write((int)65536); }
+                foreach (var mn in usedMats) bw.Write(Encoding.ASCII.GetBytes(mn + "\0"));
+                bw.Write(Encoding.ASCII.GetBytes("$outdoor\0")); bw.Write(new byte[2 * 12]); bw.Write(new byte[2 * 8]);
+                for (ushort i = 0; i < surfCount; i++) bw.Write(i);
+                for (ushort i = 0; i < surfCount; i++) bw.Write(i);
+                for (int i = 0; i < mesh.Surfaces.Count; i++)
+                {
+                    bw.Write((uint)0); bw.Write((uint)mesh.SurfFirstVert[i]);
+                    bw.Write((ushort)mesh.Surfaces[i].Verts.Count); bw.Write((ushort)(mesh.Surfaces[i].Indices.Count / 3));
+                    bw.Write((uint)mesh.SurfBaseIdx[i]); bw.Write((uint)1);
+                    bw.Write((byte)0); bw.Write((byte)1); bw.Write((byte)0); bw.Write((byte)1);
+                }
+                for (int i = 0; i < mesh.Surfaces.Count; i++) bw.Write(Encoding.ASCII.GetBytes(cat.Materials[mesh.Surfaces[i].MatIdx].MatName + "\0"));
+                for (int i = 0; i < mesh.Surfaces.Count; i++)
+                {
+                    bw.Write(mesh.SurfBounds[i].Mid.X); bw.Write(mesh.SurfBounds[i].Mid.Y); bw.Write(mesh.SurfBounds[i].Mid.Z);
+                    bw.Write(mesh.SurfBounds[i].Half.X); bw.Write(mesh.SurfBounds[i].Half.Y); bw.Write(mesh.SurfBounds[i].Half.Z);
+                }
+            }
+        }
+
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, string mapName, string modSrc, string zoneSource, string userMapDir)
+        {
+            var snowSpots = new StringBuilder();
+            if (cfg.EnableSnowFx)
+            {
+                int step = Math.Max(18, Math.Max(vol.WX, vol.WZ) / 4);
+                for (int gx = step / 2; gx < vol.WX - 6; gx += step)
+                    for (int gz = step / 2; gz < vol.WZ - 6; gz += step)
+                    {
+                        int topY = 0;
+                        for (int gy = vol.WY - 1; gy >= 0; gy--) if (!MaterialCatalog.IsAirLike(vol.Blocks[gx, gy, gz].Name)) { topY = gy; break; }
+                        int wx2 = (int)Math.Round(mesher.MxToWx(gx + 0.5f));
+                        int wy2 = (int)Math.Round(mesher.MzToWy(gz + 0.5f));
+                        int wz2 = (int)Math.Round(mesher.MyToWz(topY + 2));
+                        snowSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spiral\"], 3.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 36));
+                        if (((gx + gz) / step) % 2 == 0)
+                            snowSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spray\"], 4.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 16));
+                    }
+            }
+
+            string ambientLine = !string.IsNullOrWhiteSpace(cfg.AmbientSound) ? $"    ambientPlay(\"{cfg.AmbientSound}\");\n" : "";
+            int compassRange = (int)Math.Max(1800, Math.Max(vol.WX, vol.WZ) * cfg.BlockScale * 1.05f);
+            string mapGsc = $@"main()
+{{
+    precacheModel(""prop_suitcase_bomb"");
+
+    maps\mp\{mapName}_fx::main();
+    maps\createart\{mapName}_art::main();
+    maps\mp\_load::main();
+
+    maps\mp\_compass::setupMiniMap(""compass_map_{mapName}"");
+{ambientLine}
+    game[""attackers""] = ""axis"";
+    game[""defenders""] = ""allies"";
+
+    setdvar(""r_specularcolorscale"", ""1"");
+    setdvar(""r_glowbloomintensity0"", "".08"");
+    setdvar(""r_glowbloomintensity1"", "".08"");
+    setdvar(""r_glowskybleedintensity0"", "".15"");
+    setdvar(""compassmaxrange"", ""{compassRange}"");
+}}
+";
+            string fxGsc = cfg.EnableSnowFx
+                ? "main()\n{\n    level._effect[\"snow_spiral\"] = loadfx(\"snow/snow_spiral_runner\");\n    level._effect[\"snow_spray\"]  = loadfx(\"snow/snow_spray_detail_oriented_large_runner\");\n    level._effect[\"snow_clouds\"] = loadfx(\"snow/snow_clouds_mp_derail\");\n    thread startSnowAmbient();\n}\n\nstartSnowAmbient()\n{\n    wait 0.5;\n" + snowSpots + "}\n"
+                : "main()\n{\n}\n";
+
+            string artGsc = cfg.EnableFog
+                ? string.Format(Inv, "main()\n{{\n    level.tweakfile = true;\n    setExpFog({0}, {1}, {2:F2}, {3:F2}, {4:F2}, {5:F2}, 0);\n}}\n", cfg.FogStart, cfg.FogHalfDist, cfg.FogR, cfg.FogG, cfg.FogB, cfg.FogMaxOpacity)
+                : "main()\n{\n}\n";
+
+            File.WriteAllText(Path.Combine(modSrc, "maps", "mp", mapName + ".gsc"), mapGsc, Encoding.ASCII);
+            File.WriteAllText(Path.Combine(modSrc, "maps", "mp", mapName + "_fx.gsc"), fxGsc, Encoding.ASCII);
+            File.WriteAllText(Path.Combine(modSrc, "maps", "createart", mapName + "_art.gsc"), artGsc, Encoding.ASCII);
+            File.WriteAllText(Path.Combine(modSrc, "maps", "createfx", mapName + "_fx.gsc"), "//_createfx generated. Do not touch!!\n#include common_scripts\\utility;\n#include common_scripts\\_createfx;\n\nmain()\n{\n}\n", Encoding.ASCII);
+
+            string visionTxt = "r_glow \"1\"\nr_glowRadius0 \"5\"\nr_glowBloomCutoff \"0.95\"\nr_glowBloomDesaturation \"0.75\"\nr_glowBloomIntensity0 \"0.08\"\nr_glowBloomIntensity1 \"0.08\"\nr_glowSkyBleedIntensity0 \"0.15\"\nr_filmEnable \"1\"\nr_filmContrast \"1.04\"\nr_filmBrightness \"0.0\"\nr_filmDesaturation \"0.05\"\nr_filmDesaturationDark \"0.05\"\nr_filmInvert \"0\"\nr_filmLightTint \"1.0 1.0 1.02\"\nr_filmMediumTint \"0.98 0.99 1.01\"\nr_filmDarkTint \"0.95 0.97 1.0\"\n";
+            File.WriteAllText(Path.Combine(modSrc, "vision", mapName + ".vision"), visionTxt, Encoding.ASCII);
+
+            var csv = new StringBuilder();
+            csv.AppendLine($"col_map_mp,maps/mp/{mapName}.d3dbsp");
+            csv.AppendLine($"com_map,maps/mp/{mapName}.d3dbsp");
+            csv.AppendLine($"fx_map,maps/mp/{mapName}.d3dbsp");
+            csv.AppendLine($"game_map_mp,maps/mp/{mapName}.d3dbsp");
+            csv.AppendLine($"gfx_map,maps/mp/{mapName}.d3dbsp");
+            csv.AppendLine($"rawfile,maps/mp/{mapName}.gsc");
+            csv.AppendLine($"rawfile,maps/mp/{mapName}_fx.gsc");
+            csv.AppendLine($"rawfile,maps/createfx/{mapName}_fx.gsc");
+            csv.AppendLine($"rawfile,maps/createart/{mapName}_art.gsc");
+            csv.AppendLine($"rawfile,vision/{mapName}.vision");
+            csv.AppendLine($"material,compass_map_{mapName}");
+            if (cfg.EnableSnowFx)
+            {
+                csv.AppendLine("fx,snow/snow_spiral_runner");
+                csv.AppendLine("fx,snow/snow_spray_detail_oriented_large_runner");
+                csv.AppendLine("fx,snow/snow_clouds_mp_derail");
+            }
+            csv.AppendLine("techset,wc_l_hsm_r0c0s0.3x");
+            csv.AppendLine("techset,wc_l_sm_r0c0s0.3x");
+            csv.AppendLine("techset,wc_l_hsm_b0c0s0.3x");
+            csv.AppendLine("techset,wc_l_sm_b0c0s0.3x");
+            csv.AppendLine("techset,wc_sky.3x");
+            File.WriteAllText(Path.Combine(zoneSource, mapName + ".csv"), csv.ToString(), Encoding.ASCII);
+            File.WriteAllText(Path.Combine(zoneSource, mapName + "_load.csv"), "material,$levelbriefing\n", Encoding.ASCII);
+
+            string useTz = cfg.UseTeamZones ? "\tuseteamzones\t\"true\"\n" : "";
+            string arena = $@"{{
+	map	""{mapName}""
+	longname	""{cfg.DisplayName.Replace("\"", "'")}""
+	gametype	""{cfg.Gametypes}""
+	description	""{cfg.Description.Replace("\"", "'")}""
+	mapimage	""loadscreen_{mapName}""
+	allieschar	""{cfg.AlliesChar}""
+	axischar	""{cfg.AxisChar}""
+	environment	""{cfg.Environment}""
+{useTz}	mapoverlay	""compass_map_{mapName}""
+}}
+";
+            File.WriteAllText(Path.Combine(userMapDir, mapName + ".arena"), arena, Encoding.ASCII);
+        }
+    }
+}

@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+
+namespace Mc2Iw4x.Textures
+{
+    public sealed class MinecraftTextureLoader
+    {
+        private readonly Dictionary<string, byte[]> _jarTextures = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        public int Count => _jarTextures.Count;
+
+        public void LoadFromJar(string jarPath, Action<string> log = null)
+        {
+            if (string.IsNullOrWhiteSpace(jarPath) || !File.Exists(jarPath))
+                throw new FileNotFoundException("Minecraft client JAR not found: " + jarPath, jarPath);
+
+            _jarTextures.Clear();
+            using (var zip = ZipFile.OpenRead(jarPath))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    if (!entry.FullName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    string key = null;
+                    if (entry.FullName.StartsWith("assets/minecraft/textures/block/", StringComparison.OrdinalIgnoreCase))
+                        key = Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/chest/", StringComparison.OrdinalIgnoreCase))
+                        key = "chest_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/signs/hanging/", StringComparison.OrdinalIgnoreCase))
+                        key = "hsign_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/signs/", StringComparison.OrdinalIgnoreCase))
+                        key = "sign_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
+
+                    if (key != null)
+                    {
+                        using (var s = entry.Open())
+                        using (var ms = new MemoryStream())
+                        {
+                            s.CopyTo(ms);
+                            _jarTextures[key] = ms.ToArray();
+                        }
+                    }
+                }
+            }
+            log?.Invoke($"Loaded {_jarTextures.Count} Minecraft textures from {Path.GetFileName(jarPath)}");
+        }
+
+        public bool ContainsKey(string name) => _jarTextures.ContainsKey(name);
+
+        public bool TryGetRawBytes(string name, out byte[] raw) => _jarTextures.TryGetValue(name, out raw);
+
+        public byte[] LoadPngRGBA(string pngName, out int w, out int h, Action<string> warn = null)
+        {
+            byte[] raw;
+            if (!_jarTextures.TryGetValue(pngName, out raw))
+            {
+                warn?.Invoke("  [WARN] Missing MC texture PNG: " + pngName);
+                w = 16; h = 16;
+                byte[] fallback = new byte[16 * 16 * 4];
+                for (int i = 0; i < fallback.Length; i += 4)
+                {
+                    fallback[i] = 160; fallback[i + 1] = 160; fallback[i + 2] = 160; fallback[i + 3] = 255;
+                }
+                return fallback;
+            }
+            using (var ms = new MemoryStream(raw))
+            using (var bmp = new Bitmap(ms))
+            {
+                int fw = bmp.Width;
+                int fh = Math.Min(bmp.Height, bmp.Width);
+                w = fw; h = fh;
+                byte[] rgba = new byte[fw * fh * 4];
+                for (int y = 0; y < fh; y++)
+                    for (int x = 0; x < fw; x++)
+                    {
+                        Color c = bmp.GetPixel(x, y);
+                        int i = (y * fw + x) * 4;
+                        rgba[i] = c.R; rgba[i + 1] = c.G; rgba[i + 2] = c.B; rgba[i + 3] = c.A;
+                    }
+                // Subtle snow contrast expansion so MW2 bloom doesn't wash snow out to flat white
+                if (pngName == "snow")
+                {
+                    for (int i = 0; i < rgba.Length; i += 4)
+                    {
+                        float lum = (rgba[i] + rgba[i + 1] + rgba[i + 2]) / (3.0f * 255.0f);
+                        float t = Math.Max(0f, Math.Min(1f, (lum - 0.935f) / 0.065f));
+                        rgba[i] = (byte)(194 + (int)(44 * t));
+                        rgba[i + 1] = (byte)(202 + (int)(40 * t));
+                        rgba[i + 2] = (byte)(212 + (int)(34 * t));
+                    }
+                }
+                return rgba;
+            }
+        }
+
+        public static byte[] NearestUpscale(byte[] src, int sw, int sh, int dw, int dh)
+        {
+            byte[] dst = new byte[dw * dh * 4];
+            for (int y = 0; y < dh; y++)
+            {
+                int sy = (y * sh) / dh;
+                for (int x = 0; x < dw; x++)
+                {
+                    int sx = (x * sw) / dw;
+                    int si = (sy * sw + sx) * 4, di = (y * dw + x) * 4;
+                    dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; dst[di + 3] = src[si + 3];
+                }
+            }
+            return dst;
+        }
+
+        public static byte[] Rotate90CW(byte[] src, int w, int h)
+        {
+            byte[] dst = new byte[w * h * 4];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int nx = h - 1 - y, ny = x;
+                    int si = (y * w + x) * 4, di = (ny * h + nx) * 4;
+                    dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; dst[di + 3] = src[si + 3];
+                }
+            return dst;
+        }
+
+        public static void MultiplyTint(byte[] rgba, byte tr, byte tg, byte tb)
+        {
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = (byte)((rgba[i] * tr) / 255);
+                rgba[i + 1] = (byte)((rgba[i + 1] * tg) / 255);
+                rgba[i + 2] = (byte)((rgba[i + 2] * tb) / 255);
+            }
+        }
+
+        public static void CompositeOverSolid(byte[] rgba, byte br, byte bg, byte bb)
+        {
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                int a = rgba[i + 3];
+                if (a < 255)
+                {
+                    rgba[i] = (byte)((rgba[i] * a + br * (255 - a)) / 255);
+                    rgba[i + 1] = (byte)((rgba[i + 1] * a + bg * (255 - a)) / 255);
+                    rgba[i + 2] = (byte)((rgba[i + 2] * a + bb * (255 - a)) / 255);
+                    rgba[i + 3] = 255;
+                }
+            }
+        }
+
+        public byte[] ExtractChestPart14x14(string sheetName, bool isTop)
+        {
+            byte[] dst = new byte[14 * 14 * 4];
+            if (_jarTextures.TryGetValue(sheetName, out byte[] raw))
+            {
+                using (var ms = new MemoryStream(raw))
+                using (var bmp = new Bitmap(ms))
+                {
+                    for (int y = 0; y < 14; y++)
+                        for (int x = 0; x < 14; x++)
+                        {
+                            Color c = isTop
+                                ? bmp.GetPixel(28 + x, 13 - y)
+                                : (y < 4 ? bmp.GetPixel(42 + x, 18 - y) : bmp.GetPixel(42 + x, 42 - (y - 4)));
+                            int di = (y * 14 + x) * 4;
+                            dst[di] = c.R; dst[di + 1] = c.G; dst[di + 2] = c.B; dst[di + 3] = 255;
+                        }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < dst.Length; i += 4)
+                {
+                    dst[i] = 160; dst[i + 1] = 110; dst[i + 2] = 52; dst[i + 3] = 255;
+                }
+            }
+            return dst;
+        }
+    }
+}

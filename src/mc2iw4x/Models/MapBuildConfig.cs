@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Mc2Iw4x.Models
+{
+    public sealed class StructurePlacement
+    {
+        public string FilePath { get; set; } = "";
+        public int OffsetX { get; set; }
+        public int OffsetY { get; set; }
+        public int OffsetZ { get; set; }
+    }
+
+    public sealed class MapBuildConfig
+    {
+        public string MapName { get; set; } = "mp_minecraft_map";
+        public string DisplayName { get; set; } = "Minecraft Map";
+        public string Description { get; set; } = "Minecraft map ported to IW4x with mc2iw4x.";
+        public string Iw4xDir { get; set; } = @"D:\Games\iw4x";
+        public string MinecraftJarPath { get; set; } = "";
+        public string TemplateZone { get; set; } = "mp_penton";
+
+        /// <summary>IW4 units per Minecraft block (36.0 = 1:1 MW2 player scale: 0.5-block step = 18 = STEPSIZE, 1-block jump = 36 <= 39, 1x2 doorway = 36x72 > 30x70).</summary>
+        public float BlockScale { get; set; } = 36.0f;
+
+        public List<StructurePlacement> Placements { get; set; } = new List<StructurePlacement>();
+
+        // Visual & atmosphere presets
+        public string BiomePreset { get; set; } = "Snowy Taiga"; // Snowy Taiga, Plains, Forest, Desert, Jungle
+        public string WeatherPreset { get; set; } = "Snow (Derail)"; // Snow (Derail), Clear Day, Overcast Fog, Dusk
+        public string SkyImage { get; set; } = "sky_sp_cliffhanger_ft";
+        public string AmbientSound { get; set; } = "ambient_mp_snow";
+        public bool EnableSnowFx { get; set; } = true;
+        public bool EnableFog { get; set; } = true;
+        public float FogStart { get; set; } = 950f;
+        public float FogHalfDist { get; set; } = 5000f;
+        public float FogR { get; set; } = 0.86f;
+        public float FogG { get; set; } = 0.90f;
+        public float FogB { get; set; } = 0.96f;
+        public float FogMaxOpacity { get; set; } = 0.14f;
+
+        // Team / arena config
+        public string AlliesChar { get; set; } = "socom_141_arctic";
+        public string AxisChar { get; set; } = "opforce_snow";
+        public string Environment { get; set; } = "iw3";
+        public bool UseTeamZones { get; set; } = true;
+        public string Gametypes { get; set; } = "dm war dom sd sab ctf koth";
+
+        // Build options
+        public bool CompileWithZoneBuilder { get; set; } = true;
+        public bool CleanTempFiles { get; set; } = true;
+        public bool MirrorX { get; set; } = false;
+
+        /// <summary>Optional tag names used for NBT Marker entities (matches pvw / custom datapack maps).</summary>
+        public string DefenderMarkerTag { get; set; } = "witherspawn";
+        public string AttackerMarkerTag { get; set; } = "piglinspawn";
+        public string DynamicSpawnMarkerTag { get; set; } = "spawn";
+        public string BombSiteMarkerTag { get; set; } = "bombplant";
+
+        public void GetBiomeTints(out byte grassR, out byte grassG, out byte grassB,
+                                  out byte foliageR, out byte foliageG, out byte foliageB,
+                                  out byte waterR, out byte waterG, out byte waterB)
+        {
+            switch (BiomePreset)
+            {
+                case "Plains":
+                    grassR = 145; grassG = 189; grassB = 89;
+                    foliageR = 119; foliageG = 171; foliageB = 47;
+                    waterR = 63; waterG = 118; waterB = 228;
+                    break;
+                case "Forest":
+                    grassR = 121; grassG = 192; grassB = 90;
+                    foliageR = 89; foliageG = 174; foliageB = 48;
+                    waterR = 63; waterG = 118; waterB = 228;
+                    break;
+                case "Desert":
+                    grassR = 191; grassG = 183; grassB = 85;
+                    foliageR = 174; foliageG = 164; foliageB = 42;
+                    waterR = 63; waterG = 118; waterB = 228;
+                    break;
+                case "Jungle":
+                    grassR = 89; grassG = 201; grassB = 60;
+                    foliageR = 48; foliageG = 187; foliageB = 11;
+                    waterR = 63; waterG = 118; waterB = 228;
+                    break;
+                default: // Snowy Taiga
+                    grassR = 128; grassG = 180; grassB = 151;
+                    foliageR = 96; foliageG = 161; foliageB = 123;
+                    waterR = 52; waterG = 118; waterB = 235;
+                    break;
+            }
+        }
+
+        public void ApplyWeatherPreset(string preset)
+        {
+            WeatherPreset = preset;
+            switch (preset)
+            {
+                case "Snow (Derail)":
+                    SkyImage = "sky_sp_cliffhanger_ft";
+                    AmbientSound = "ambient_mp_snow";
+                    EnableSnowFx = true;
+                    EnableFog = true;
+                    FogStart = 950f; FogHalfDist = 5000f;
+                    FogR = 0.86f; FogG = 0.90f; FogB = 0.96f; FogMaxOpacity = 0.14f;
+                    break;
+                case "Clear Day":
+                    SkyImage = "sky_mp_bailout_ft";
+                    AmbientSound = "";
+                    EnableSnowFx = false;
+                    EnableFog = true;
+                    FogStart = 1800f; FogHalfDist = 8000f;
+                    FogR = 0.78f; FogG = 0.86f; FogB = 0.95f; FogMaxOpacity = 0.08f;
+                    break;
+                case "Overcast Fog":
+                    SkyImage = "sky_sp_cliffhanger_ft";
+                    AmbientSound = "ambient_mp_snow";
+                    EnableSnowFx = false;
+                    EnableFog = true;
+                    FogStart = 650f; FogHalfDist = 3500f;
+                    FogR = 0.76f; FogG = 0.80f; FogB = 0.84f; FogMaxOpacity = 0.25f;
+                    break;
+                case "None (No FX/Fog)":
+                    SkyImage = "sky_mp_bailout_ft";
+                    AmbientSound = "";
+                    EnableSnowFx = false;
+                    EnableFog = false;
+                    break;
+            }
+        }
+
+        public static string DetectLatestMinecraftJar()
+        {
+            try
+            {
+                string appData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData);
+                string versionsDir = Path.Combine(appData, ".minecraft", "versions");
+                if (!Directory.Exists(versionsDir)) return "";
+                var candidates = Directory.GetDirectories(versionsDir)
+                    .Select(d => Path.Combine(d, Path.GetFileName(d) + ".jar"))
+                    .Where(File.Exists)
+                    .OrderByDescending(f => new FileInfo(f).LastWriteTimeUtc)
+                    .ToList();
+                return candidates.FirstOrDefault() ?? "";
+            }
+            catch { return ""; }
+        }
+
+        public static string DetectDefaultIw4xDir()
+        {
+            string[] candidates = {
+                @"D:\Games\iw4x",
+                @"C:\Games\iw4x",
+                @"C:\Program Files (x86)\Steam\steamapps\common\Call of Duty Modern Warfare 2",
+                @"D:\Steam\steamapps\common\Call of Duty Modern Warfare 2"
+            };
+            foreach (string c in candidates)
+                if (File.Exists(Path.Combine(c, "iw4x.exe"))) return c;
+            return candidates[0];
+        }
+
+        public static string SanitizeMapName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "mp_custom";
+            string s = raw.Trim().ToLowerInvariant();
+            var chars = s.Select(c => (char.IsLetterOrDigit(c) || c == '_') ? c : '_').ToArray();
+            s = new string(chars).Trim('_');
+            if (s.Length == 0) s = "custom";
+            if (!s.StartsWith("mp_")) s = "mp_" + s;
+            return s;
+        }
+
+        public void SaveJson(string path)
+        {
+            var opts = new JsonSerializerOptions { WriteIndented = true };
+            File.WriteAllText(path, JsonSerializer.Serialize(this, opts));
+        }
+
+        public static MapBuildConfig LoadJson(string path)
+        {
+            var cfg = JsonSerializer.Deserialize<MapBuildConfig>(File.ReadAllText(path));
+            return cfg ?? new MapBuildConfig();
+        }
+    }
+}

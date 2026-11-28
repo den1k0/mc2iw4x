@@ -1,0 +1,511 @@
+using System;
+using System.Collections.Generic;
+using Mc2Iw4x.Models;
+using Mc2Iw4x.Textures;
+
+namespace Mc2Iw4x.Geometry
+{
+    public sealed class MaterialCatalog
+    {
+        public const int CMAT_ROCK = 0, CMAT_WOOD = 1, CMAT_METAL = 2, CMAT_DIRT = 3, CMAT_SNOW = 4,
+                         CMAT_ICE = 5, CMAT_GLASS = 6, CMAT_WATER = 7, CMAT_FOLIAGE = 8, CMAT_CLOTH = 9,
+                         CMAT_GRAVEL = 10, CMAT_PLASTER = 11, CMAT_LADDER = 12, CMAT_SKY = 13, CMAT_COUNT = 14;
+
+        public static readonly string[] ClipMatNames = {
+            "mc_rock","mc_wood","mc_metal","mc_dirt","mc_snow","mc_ice","mc_glass","mc_water",
+            "mc_foliage","mc_cloth","mc_gravel","mc_plaster","mc_ladder","mc_sky"
+        };
+
+        public static readonly int[] ClipSurfaceFlags = {
+            17 << 20, 21 << 20, 13 << 20, 6 << 20, 18 << 20, 12 << 20, 9 << 20, 20 << 20,
+            8 << 20, 4 << 20, 11 << 20, 16 << 20, (13 << 20) | 0x8, 0x4
+        };
+
+        private readonly MinecraftTextureLoader _texLoader;
+        private readonly MapBuildConfig _cfg;
+        private readonly string _prefix;
+        private readonly Action<string> _warn;
+        private readonly byte _grassR, _grassG, _grassB;
+        private readonly byte _foliageR, _foliageG, _foliageB;
+        private readonly byte _waterR, _waterG, _waterB;
+
+        private readonly Dictionary<string, int> _matByKey = new Dictionary<string, int>();
+        private int _signCounter = 0;
+
+        public List<MatDef> Materials { get; } = new List<MatDef>();
+        public Dictionary<string, byte[]> IwiFiles { get; } = new Dictionary<string, byte[]>();
+
+        public string SpecMatteName => _prefix + "_spec_matte";
+        public string SpecGlossName => _prefix + "_spec_gloss";
+        public string SkyMatName => "wc/" + _prefix + "_sky";
+
+        public MaterialCatalog(MinecraftTextureLoader texLoader, MapBuildConfig cfg, Action<string> warn = null)
+        {
+            _texLoader = texLoader;
+            _cfg = cfg;
+            _warn = warn;
+            // Short unique texture prefix from map name (e.g. "mp_vokzal" -> "vok", "mp_castle" -> "cas")
+            string shortTag = cfg.MapName.StartsWith("mp_") ? cfg.MapName.Substring(3) : cfg.MapName;
+            if (shortTag.Length > 6) shortTag = shortTag.Substring(0, 6);
+            if (shortTag.Length == 0) shortTag = "mc";
+            _prefix = shortTag;
+            cfg.GetBiomeTints(out _grassR, out _grassG, out _grassB,
+                              out _foliageR, out _foliageG, out _foliageB,
+                              out _waterR, out _waterG, out _waterB);
+        }
+
+        public static int BlockColMat(string n)
+        {
+            if (n == "minecraft:ladder") return CMAT_LADDER;
+            if (n == "minecraft:barrier") return CMAT_SKY;
+            if (n == "minecraft:water") return CMAT_WATER;
+            if (n.Contains("snow")) return CMAT_SNOW;
+            if (n.Contains("ice")) return CMAT_ICE;
+            if (n.Contains("glass") || n == "minecraft:beacon" || n == "minecraft:amethyst_block" || n == "minecraft:budding_amethyst") return CMAT_GLASS;
+            if (n.Contains("leaves") || n.Contains("moss") || n.Contains("hay") || n.Contains("kelp") || n.Contains("grass") || n.Contains("fern") || n.Contains("bush")) return CMAT_FOLIAGE;
+            if (n == "minecraft:dirt" || n == "minecraft:coarse_dirt" || n == "minecraft:rooted_dirt" || n == "minecraft:dirt_path" || n == "minecraft:sand") return CMAT_DIRT;
+            if (n == "minecraft:gravel") return CMAT_GRAVEL;
+            if (n.Contains("wool") || n.Contains("carpet") || n.Contains("bed") || n.Contains("banner")) return CMAT_CLOTH;
+            if (n.Contains("iron") || n.Contains("copper") || n.Contains("rail") || n.Contains("chain") || n.Contains("lantern") || n.Contains("anvil") || n.Contains("hopper") || n.Contains("bell") || n.Contains("cauldron") || n.Contains("blast_furnace") || n.Contains("lightning") || n.Contains("gold")) return CMAT_METAL;
+            if (n.Contains("oak") || n.Contains("spruce") || n.Contains("birch") || n.Contains("jungle") || n.Contains("acacia") || n.Contains("mangrove") || n.Contains("cherry") || n.Contains("bamboo") || n.Contains("wood") || n.Contains("log") || n.Contains("plank") || n.Contains("barrel") || n.Contains("chest") || n.Contains("bookshelf") || n.Contains("crafting") || n.Contains("lectern") || n.Contains("composter") || n.Contains("fence") || n.Contains("door") || n.Contains("sign") || n.Contains("campfire") || n.Contains("scaffolding") || n.Contains("torch")) return CMAT_WOOD;
+            if (n.Contains("concrete") || n.Contains("terracotta") || n.Contains("calcite") || n.Contains("quartz") || n.Contains("plaster")) return CMAT_PLASTER;
+            return CMAT_ROCK;
+        }
+
+        public static int ColMatToSurfType(int cm)
+        {
+            switch (cm)
+            {
+                case CMAT_WOOD: return 21;
+                case CMAT_METAL: return 13;
+                case CMAT_DIRT: return 6;
+                case CMAT_SNOW: return 18;
+                case CMAT_ICE: return 12;
+                case CMAT_GLASS: return 9;
+                case CMAT_WATER: return 20;
+                case CMAT_FOLIAGE: return 8;
+                case CMAT_CLOTH: return 4;
+                case CMAT_GRAVEL: return 11;
+                case CMAT_PLASTER: return 16;
+                case CMAT_LADDER: return 13;
+                default: return 17;
+            }
+        }
+
+        public static bool IsAirLike(string n) => string.IsNullOrEmpty(n) || n == "minecraft:air" || n == "minecraft:cave_air" || n == "minecraft:void_air" || n == "minecraft:light" || n == "minecraft:structure_void";
+        public static bool IsStairs(string n) => n.EndsWith("_stairs");
+        public static bool IsSlab(string n) => n.EndsWith("_slab");
+        public static bool IsWall(string n) => n.EndsWith("_wall");
+        public static bool IsFence(string n) => n.EndsWith("_fence") || n.EndsWith("_fence_gate");
+        public static bool IsDoor(string n) => n.EndsWith("_door");
+        public static bool IsTrapdoor(string n) => n.EndsWith("_trapdoor");
+        public static bool IsCarpet(string n) => n.EndsWith("_carpet");
+        public static bool IsRail(string n) => n.EndsWith("_rail") || n == "minecraft:rail";
+        public static bool IsPaneOrBars(string n) => n.EndsWith("_pane") || n == "minecraft:iron_bars";
+        public static bool IsBed(string n) => n.EndsWith("_bed");
+        public static bool IsSignOrBanner(string n) => n.Contains("_sign") || n.Contains("_banner");
+
+        public static bool IsCrossPlant(string n) =>
+            n == "minecraft:short_grass" || n == "minecraft:grass" || n == "minecraft:fern" || n == "minecraft:large_fern" ||
+            n == "minecraft:poppy" || n == "minecraft:dandelion" || n.EndsWith("_tulip") ||
+            n == "minecraft:oxeye_daisy" || n == "minecraft:sweet_berry_bush" || n == "minecraft:cobweb" ||
+            n == "minecraft:hanging_roots" || n == "minecraft:spore_blossom" || n == "minecraft:pointed_dripstone" ||
+            n == "minecraft:amethyst_cluster" || n == "minecraft:fire" || n == "minecraft:potted_dead_bush" ||
+            n == "minecraft:flower_pot" || n == "minecraft:dead_bush" || n == "minecraft:cornflower" ||
+            n == "minecraft:blue_orchid" || n == "minecraft:allium" || n == "minecraft:azure_bluet" || n == "minecraft:lily_of_the_valley";
+
+        public static bool IsTorchOrSmall(string n) =>
+            n.Contains("torch") || n == "minecraft:candle" || n == "minecraft:lever" ||
+            n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || n.Contains("_head");
+
+        public static bool IsMicroBlock(string n) =>
+            n == "minecraft:chain" || n == "minecraft:iron_chain" || n == "minecraft:lantern" || n == "minecraft:soul_lantern" ||
+            n == "minecraft:end_rod" || n == "minecraft:lightning_rod" || n == "minecraft:ladder" ||
+            n == "minecraft:vine" || n == "minecraft:glow_lichen" || n == "minecraft:lily_pad" ||
+            n == "minecraft:redstone_wire" || n == "minecraft:repeater" || n == "minecraft:comparator" ||
+            n == "minecraft:daylight_detector" || n == "minecraft:campfire" || n == "minecraft:soul_campfire" ||
+            n == "minecraft:anvil" || n == "minecraft:chipped_anvil" || n == "minecraft:damaged_anvil" ||
+            n == "minecraft:hopper" || n == "minecraft:lectern" || n == "minecraft:stonecutter" ||
+            n == "minecraft:bell" || n == "minecraft:grindstone" || n == "minecraft:decorated_pot" ||
+            n == "minecraft:piston_head" || n == "minecraft:chest" || n == "minecraft:trapped_chest" ||
+            n == "minecraft:ender_chest" || n == "minecraft:scaffolding";
+
+        public static bool IsGlassOrIce(string n) => n.Contains("glass") || n == "minecraft:ice" || n == "minecraft:slime_block" || n == "minecraft:honey_block" || n == "minecraft:beacon";
+
+        public static bool IsFullOpaqueCube(BlockState bs)
+        {
+            string n = bs.Name;
+            if (IsAirLike(n) || n == "minecraft:barrier" || n == "minecraft:water") return false;
+            if (n == "minecraft:snow" && bs.Layers < 8) return false;
+            if (n == "minecraft:dirt_path") return false;
+            if (n == "minecraft:hay_block" && (bs.Axis == "x" || bs.Axis == "z")) return false;
+            if (n == "minecraft:barrel" && bs.Facing != "up" && bs.Facing != "down") return false;
+            if (IsStairs(n) || IsWall(n) || IsFence(n) || IsDoor(n) || IsTrapdoor(n) || IsCarpet(n) || IsRail(n) || IsPaneOrBars(n) || IsBed(n) || IsSignOrBanner(n) || IsCrossPlant(n) || IsTorchOrSmall(n) || IsMicroBlock(n)) return false;
+            if (IsSlab(n) && bs.Type != "double") return false;
+            if (IsGlassOrIce(n)) return false;
+            return true;
+        }
+
+        public int RegisterSkyMat()
+        {
+            if (_matByKey.TryGetValue("sky", out int existing)) return existing;
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = "sky", MatName = SkyMatName, ImageName = _cfg.SkyImage,
+                IsTransparent = false, IsDoubleSided = false, IsGlossy = false, IsSky = true, SurfType = 0,
+                AvgR = 175, AvgG = 198, AvgB = 225
+            });
+            _matByKey["sky"] = id;
+            return id;
+        }
+
+        public int RegisterMinecraftMat(string key, string pngName, bool isTransparent, bool isDoubleSided, bool isGlossy, int surfType,
+            byte tintR, byte tintG, byte tintB, bool applyTint, byte alphaOverride, string overlayPng, bool opaqueLeavesBack)
+        {
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+
+            byte[] src = _texLoader.LoadPngRGBA(pngName, out int w, out int h, _warn);
+            if (applyTint) MinecraftTextureLoader.MultiplyTint(src, tintR, tintG, tintB);
+            if (!string.IsNullOrEmpty(overlayPng))
+            {
+                byte[] ov = _texLoader.LoadPngRGBA(overlayPng, out int ow, out int oh, _warn);
+                if (ow != w || oh != h) ov = MinecraftTextureLoader.NearestUpscale(ov, ow, oh, w, h);
+                MinecraftTextureLoader.MultiplyTint(ov, tintR, tintG, tintB);
+                for (int i = 0; i < src.Length; i += 4)
+                {
+                    int a = ov[i + 3];
+                    if (a > 0)
+                    {
+                        src[i] = (byte)((ov[i] * a + src[i] * (255 - a)) / 255);
+                        src[i + 1] = (byte)((ov[i + 1] * a + src[i + 1] * (255 - a)) / 255);
+                        src[i + 2] = (byte)((ov[i + 2] * a + src[i + 2] * (255 - a)) / 255);
+                        src[i + 3] = 255;
+                    }
+                }
+            }
+            if (opaqueLeavesBack) MinecraftTextureLoader.CompositeOverSolid(src, 22, 34, 24);
+
+            long sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (int i = 0; i < src.Length; i += 4)
+                if (src[i + 3] > 32) { sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; cnt++; }
+            if (cnt == 0) cnt = 1;
+            byte avgR = (byte)(sr / cnt), avgG = (byte)(sg / cnt), avgB = (byte)(sb / cnt);
+
+            if (alphaOverride > 0)
+            {
+                for (int i = 0; i < src.Length; i += 4)
+                    if (src[i + 3] > 0) src[i + 3] = alphaOverride;
+            }
+            else if (!isTransparent)
+            {
+                for (int i = 0; i < src.Length; i += 4)
+                {
+                    if (src[i + 3] == 0) { src[i] = avgR; src[i + 1] = avgG; src[i + 2] = avgB; }
+                    src[i + 3] = 255;
+                }
+            }
+
+            byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+
+            int id = Materials.Count;
+            bool isCutout = isTransparent && alphaOverride == 0 && pngName != "white_stained_glass" && pngName != "ice" && pngName != "water_still";
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = isTransparent, IsCutout = isCutout, IsDoubleSided = isDoubleSided, IsGlossy = isGlossy,
+                IsSky = false, SurfType = surfType, AvgR = avgR, AvgG = avgG, AvgB = avgB
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public int RegisterRotatedMat(string key, string pngName, int surfType, bool isGlossy)
+        {
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] src = _texLoader.LoadPngRGBA(pngName, out int w, out int h, _warn);
+            for (int i = 0; i < src.Length; i += 4) src[i + 3] = 255;
+            byte[] rot = MinecraftTextureLoader.Rotate90CW(src, w, h);
+            long sr = 0, sg = 0, sb = 0, cnt = Math.Max(1, w * h);
+            for (int i = 0; i < rot.Length; i += 4) { sr += rot[i]; sg += rot[i + 1]; sb += rot[i + 2]; }
+            byte[] up = MinecraftTextureLoader.NearestUpscale(rot, w, h, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = isGlossy,
+                IsSky = false, SurfType = surfType,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public int RegisterChestPartMat(string key, string sheetName, bool isTop, int surfType)
+        {
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] dst = _texLoader.ExtractChestPart14x14(sheetName, isTop);
+            long sr = 0, sg = 0, sb = 0;
+            for (int i = 0; i < dst.Length; i += 4) { sr += dst[i]; sg += dst[i + 1]; sb += dst[i + 2]; }
+            byte[] up = MinecraftTextureLoader.NearestUpscale(dst, 14, 14, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = surfType,
+                AvgR = (byte)(sr / (14 * 14)), AvgG = (byte)(sg / (14 * 14)), AvgB = (byte)(sb / (14 * 14))
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public int RegisterSignTextMat(string woodType, bool isHanging, string colorName, bool glowing, string[] lines)
+        {
+            string sig = (isHanging ? "HS|" : "WS|") + woodType + "|" + (colorName ?? "black") + "|" + (glowing ? "1" : "0") + "|" + string.Join("\n", lines ?? new string[0]);
+            if (_matByKey.TryGetValue(sig, out int existing)) return existing;
+
+            byte[] rgba = SignRenderer.RenderSignRGBA(_texLoader, woodType, isHanging, colorName, glowing, lines, out int W, out int H);
+            string imgName = _prefix + "_sign_" + (_signCounter++);
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(W, H, rgba, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = sig, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = 21, AvgR = 110, AvgG = 82, AvgB = 56
+            });
+            _matByKey[sig] = id;
+            return id;
+        }
+
+        public string ResolveBlockTexture(BlockState bs, int face, bool isSnowyGrass,
+            out bool isTrans, out bool isDouble, out bool isGlossy,
+            out bool applyTint, out byte tR, out byte tG, out byte tB,
+            out byte alphaOverride, out string overlayPng, out bool opaqueLeavesBack)
+        {
+            isTrans = false; isDouble = false; isGlossy = false;
+            applyTint = false; tR = 255; tG = 255; tB = 255; alphaOverride = 0; overlayPng = null; opaqueLeavesBack = false;
+
+            string n = bs.Name.StartsWith("minecraft:") ? bs.Name.Substring(10) : bs.Name;
+
+            if (n == "grass_block")
+            {
+                if (face == 0) { applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return "grass_block_top"; }
+                if (face == 1) return "dirt";
+                if (isSnowyGrass) return "grass_block_snow";
+                overlayPng = "grass_block_side_overlay"; tR = _grassR; tG = _grassG; tB = _grassB;
+                return "grass_block_side";
+            }
+            if (n == "spruce_leaves") { applyTint = true; tR = 97; tG = 153; tB = 97; opaqueLeavesBack = true; return "spruce_leaves"; }
+            if (n == "oak_leaves" || n == "acacia_leaves" || n == "dark_oak_leaves" || n == "jungle_leaves") { applyTint = true; tR = _foliageR; tG = _foliageG; tB = _foliageB; opaqueLeavesBack = true; return n; }
+            if (n == "birch_leaves") { applyTint = true; tR = 128; tG = 167; tB = 85; opaqueLeavesBack = true; return "birch_leaves"; }
+            if (n == "short_grass" || n == "grass") { isTrans = true; isDouble = true; applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return _texLoader.ContainsKey("short_grass") ? "short_grass" : "grass"; }
+            if (n == "fern") { isTrans = true; isDouble = true; applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return "fern"; }
+            if (n == "large_fern") { isTrans = true; isDouble = true; applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return (bs.Half == "upper") ? "large_fern_top" : "large_fern_bottom"; }
+            if (n == "vine") { isTrans = true; isDouble = true; applyTint = true; tR = _foliageR; tG = _foliageG; tB = _foliageB; return "vine"; }
+            if (n == "lily_pad") { isTrans = true; isDouble = true; applyTint = true; tR = 54; tG = 148; tB = 72; return "lily_pad"; }
+            if (n == "water") { isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 175; return "water_still"; }
+
+            if (n == "glass" || n == "glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return "glass"; }
+            if (n == "white_stained_glass" || n == "white_stained_glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return "white_stained_glass"; }
+            if (n.EndsWith("_stained_glass") || n.EndsWith("_stained_glass_pane"))
+            {
+                isTrans = true; isDouble = true; isGlossy = true;
+                string gtex = n.EndsWith("_pane") ? n.Substring(0, n.Length - 5) : n;
+                return _texLoader.ContainsKey(gtex) ? gtex : "white_stained_glass";
+            }
+            if (n == "ice") { isTrans = true; isGlossy = true; alphaOverride = 185; return "ice"; }
+            if (n == "packed_ice" || n == "blue_ice") { isGlossy = true; return n; }
+            if (n == "slime_block") { isTrans = true; alphaOverride = 190; return "slime_block"; }
+            if (n == "honey_block") { isTrans = true; alphaOverride = 205; return face == 0 ? "honey_block_top" : (face == 1 ? "honey_block_bottom" : "honey_block_side"); }
+            if (n == "beacon") { isTrans = true; isGlossy = true; alphaOverride = 225; return "beacon"; }
+
+            if (n == "iron_bars" || n == "cobweb" || n == "glow_lichen" || n == "hanging_roots" || n == "spore_blossom" ||
+                n == "ladder" || n == "poppy" || n == "dandelion" || n == "oxeye_daisy" || n.EndsWith("_tulip") ||
+                n == "amethyst_cluster" || n == "dead_bush" || n == "cornflower" || n == "blue_orchid" || n == "allium" || n == "azure_bluet" || n == "lily_of_the_valley")
+            {
+                isTrans = true; isDouble = true;
+                if (n == "iron_bars") isGlossy = true;
+                return n;
+            }
+            if (n == "chain" || n == "iron_chain")
+            {
+                isTrans = true; isDouble = true; isGlossy = true;
+                return _texLoader.ContainsKey("iron_chain") ? "iron_chain" : "chain";
+            }
+            if (n == "pointed_dripstone")
+            {
+                isTrans = true; isDouble = true;
+                string vd = string.IsNullOrEmpty(bs.VertDir) ? "down" : bs.VertDir;
+                string th = string.IsNullOrEmpty(bs.Thick) ? "tip" : bs.Thick;
+                string cand = "pointed_dripstone_" + vd + "_" + th;
+                return _texLoader.ContainsKey(cand) ? cand : ("pointed_dripstone_" + vd + "_tip");
+            }
+            if (n == "sweet_berry_bush") { isTrans = true; isDouble = true; return "sweet_berry_bush_stage3"; }
+            if (n == "rail") { isTrans = true; isDouble = true; isGlossy = true; return (bs.Shape != null && bs.Shape.Contains("_") && bs.Shape != "north_south" && bs.Shape != "east_west" && !bs.Shape.StartsWith("ascending")) ? "rail_corner" : "rail"; }
+            if (n == "powered_rail") { isTrans = true; isDouble = true; isGlossy = true; return "powered_rail_on"; }
+            if (n == "detector_rail") { isTrans = true; isDouble = true; isGlossy = true; return "detector_rail"; }
+            if (n == "activator_rail") { isTrans = true; isDouble = true; isGlossy = true; return "activator_rail"; }
+            if (n == "iron_door")
+            {
+                isGlossy = true;
+                if (bs.Half == "upper") { isTrans = true; isDouble = true; return "iron_door_top"; }
+                return "iron_door_bottom";
+            }
+            if (n.EndsWith("_door"))
+            {
+                string cand = n + (bs.Half == "upper" ? "_top" : "_bottom");
+                if (_texLoader.ContainsKey(cand)) return cand;
+            }
+            if (n == "lantern" || n == "soul_lantern") { if (face == 5) { isTrans = true; isDouble = true; isGlossy = true; } return n; }
+            if (n == "redstone_wire") { isTrans = true; isDouble = true; applyTint = true; tR = 190; tG = 20; tB = 10; return "redstone_dust_line0"; }
+            if (n == "repeater") return bs.Powered ? "repeater_on" : "repeater";
+            if (n == "comparator") return bs.Powered ? "comparator_on" : "comparator";
+            if (n == "fire") { isTrans = true; isDouble = true; return "fire_0"; }
+            if (n == "campfire") { if (face == 5) { isTrans = true; isDouble = true; return "campfire_fire"; } return face == 4 ? "campfire_log_lit" : "campfire_log"; }
+            if (n == "soul_campfire") { if (face == 5) { isTrans = true; isDouble = true; return "soul_campfire_fire"; } return face == 4 ? "campfire_log_lit" : "campfire_log"; }
+            if (n == "potted_dead_bush") { if (face == 5) { isTrans = true; isDouble = true; return "dead_bush"; } return "flower_pot"; }
+            if (n == "flower_pot") return "flower_pot";
+            if (n == "scaffolding") { isTrans = true; isDouble = true; return (face <= 1) ? "scaffolding_top" : "scaffolding_side"; }
+
+            if (n == "snow" || n == "snow_block") return "snow";
+            if (n == "dirt_path") return (face == 0) ? "dirt_path_top" : (face == 1 ? "dirt" : "dirt_path_side");
+            if (n.EndsWith("_log"))
+            {
+                string ax = string.IsNullOrEmpty(bs.Axis) ? "y" : bs.Axis;
+                bool isEnd = (ax == "y" && face <= 1) || (ax == "x" && (face == 2 || face == 3)) || (ax == "z" && (face == 4 || face == 5));
+                if (isEnd && _texLoader.ContainsKey(n + "_top")) return n + "_top";
+                if (_texLoader.ContainsKey(n)) return n;
+            }
+            if (n.EndsWith("_wood"))
+            {
+                string logBase = n.Substring(0, n.Length - 5) + "_log";
+                if (_texLoader.ContainsKey(logBase)) return logBase;
+            }
+            if (n == "hay_block") return (face <= 1) ? "hay_block_top" : "hay_block_side";
+            if (n == "bone_block")
+            {
+                string ax = string.IsNullOrEmpty(bs.Axis) ? "y" : bs.Axis;
+                bool isEnd = (ax == "y" && face <= 1) || (ax == "x" && (face == 2 || face == 3)) || (ax == "z" && (face == 4 || face == 5));
+                return isEnd ? "bone_block_top" : "bone_block_side";
+            }
+            if (n == "quartz_pillar" || n == "purpur_pillar") return (face <= 1) ? (n + "_top") : n;
+            if (n == "sandstone" || n == "red_sandstone") return (face == 0) ? (n + "_top") : (face == 1 ? (n + "_bottom") : n);
+            if (n == "chiseled_sandstone" || n == "cut_sandstone") return (face <= 1) ? "sandstone_top" : n;
+            if (n == "smooth_stone" || n == "smooth_stone_slab") return (n == "smooth_stone_slab" && face >= 2) ? "smooth_stone_slab_side" : "smooth_stone";
+            if (n == "bookshelf") return (face <= 1) ? "oak_planks" : "bookshelf";
+            if (n == "chiseled_bookshelf") return (face <= 1) ? "chiseled_bookshelf_top" : (face == 2 ? "chiseled_bookshelf_occupied" : "chiseled_bookshelf_side");
+            if (n == "barrel") return (face == 0) ? "barrel_top" : (face == 1 ? "barrel_bottom" : "barrel_side");
+            if (n == "crafting_table") return (face == 0) ? "crafting_table_top" : (face == 1 ? "oak_planks" : "crafting_table_front");
+            if (n == "cartography_table") return (face == 0) ? "cartography_table_top" : (face == 1 ? "dark_oak_planks" : "cartography_table_side1");
+            if (n == "fletching_table") return (face == 0) ? "fletching_table_top" : (face == 1 ? "birch_planks" : "fletching_table_front");
+            if (n == "smithing_table") return (face == 0) ? "smithing_table_top" : (face == 1 ? "smithing_table_bottom" : "smithing_table_front");
+            if (n == "loom") return (face == 0) ? "loom_top" : (face == 1 ? "loom_bottom" : "loom_front");
+            if (n == "composter") return (face == 0) ? "composter_top" : (face == 1 ? "composter_bottom" : "composter_side");
+            if (n == "furnace") return (face <= 1) ? "furnace_top" : (face == 2 ? (bs.Lit ? "furnace_front_on" : "furnace_front") : "furnace_side");
+            if (n == "blast_furnace") return (face <= 1) ? "blast_furnace_top" : (face == 2 ? (bs.Lit ? "blast_furnace_front_on" : "blast_furnace_front") : "blast_furnace_side");
+            if (n == "smoker") return (face <= 1) ? "smoker_top" : (face == 2 ? (bs.Lit ? "smoker_front_on" : "smoker_front") : "smoker_side");
+            if (n == "dispenser" || n == "dropper") return (face <= 1) ? "furnace_top" : (face == 2 ? (n + "_front") : "furnace_side");
+            if (n == "observer") return (face <= 1) ? "observer_top" : (face == 2 ? "observer_front" : "observer_side");
+            if (n == "piston" || n == "sticky_piston") return (face == 0) ? (n == "sticky_piston" ? "piston_top_sticky" : "piston_top") : (face == 1 ? "piston_bottom" : "piston_side");
+            if (n == "piston_head") return "piston_top";
+            if (n == "jukebox") return (face == 0) ? "jukebox_top" : "jukebox_side";
+            if (n == "tnt") return (face == 0) ? "tnt_top" : (face == 1 ? "tnt_bottom" : "tnt_side");
+            if (n == "target") return (face <= 1) ? "target_top" : "target_side";
+            if (n == "pumpkin" || n == "carved_pumpkin" || n == "jack_o_lantern") return (face <= 1) ? "pumpkin_top" : (face == 2 && n != "pumpkin" ? (n == "jack_o_lantern" ? "jack_o_lantern" : "carved_pumpkin") : "pumpkin_side");
+            if (n == "podzol") return (face == 0) ? "podzol_top" : (face == 1 ? "dirt" : "podzol_side");
+            if (n == "mycelium") return (face == 0) ? "mycelium_top" : (face == 1 ? "dirt" : "mycelium_side");
+            if (n == "dried_kelp_block") return (face <= 1) ? "dried_kelp_top" : "dried_kelp_side";
+            if (n == "redstone_lamp") return bs.Lit ? "redstone_lamp_on" : "redstone_lamp";
+            if (n == "daylight_detector") return (face == 0) ? "daylight_detector_top" : "daylight_detector_side";
+            if (n == "anvil" || n == "chipped_anvil" || n == "damaged_anvil") return (face == 0) ? (n + "_top") : "anvil";
+            if (n == "hopper") return (face == 0) ? "hopper_top" : "hopper_outside";
+            if (n == "cauldron" || n == "water_cauldron") return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
+            if (n == "lectern") return (face == 0) ? "lectern_top" : "lectern_sides";
+            if (n == "stonecutter") { if (face == 5) { isTrans = true; isDouble = true; return "stonecutter_saw"; } return (face == 0) ? "stonecutter_top" : (face == 1 ? "stonecutter_bottom" : "stonecutter_side"); }
+            if (n == "grindstone") return "grindstone_side";
+            if (n == "bell") return "bell_side";
+            if (n == "decorated_pot") return "terracotta";
+            if (n == "chest" || n == "trapped_chest") return "oak_planks";
+            if (n == "ender_chest") return "obsidian";
+            if (n == "end_rod") return "end_rod";
+            if (n == "lightning_rod") return "lightning_rod";
+            if (n == "lever") return (face == 0) ? "cobblestone" : "lever";
+            if (n == "tripwire_hook") return "tripwire_hook";
+            if (n == "candle") return "white_candle";
+            if (n == "torch" || n == "wall_torch") return "torch";
+            if (n == "soul_torch" || n == "soul_wall_torch") return "soul_torch";
+            if (n == "redstone_torch" || n == "redstone_wall_torch") return "redstone_torch";
+            if (n.EndsWith("_button"))
+            {
+                string mat = n.Substring(0, n.Length - 7);
+                if (_texLoader.ContainsKey(mat)) return mat;
+                if (_texLoader.ContainsKey(mat + "_planks")) return mat + "_planks";
+                return "stone";
+            }
+            if (n.Contains("_skull") || n.Contains("_head")) return "bone_block_side";
+            if (n.EndsWith("_trapdoor")) { isTrans = true; isDouble = true; return _texLoader.ContainsKey(n) ? n : "oak_trapdoor"; }
+            if (n.EndsWith("_bed")) { string col = n.Substring(0, n.Length - 4); return _texLoader.ContainsKey(col + "_wool") ? (col + "_wool") : "red_wool"; }
+            if (n.EndsWith("_carpet")) { string col = n.Substring(0, n.Length - 7); return _texLoader.ContainsKey(col + "_wool") ? (col + "_wool") : "white_wool"; }
+            if (n.Contains("banner")) { string col = n.Split('_')[0]; return _texLoader.ContainsKey(col + "_wool") ? (col + "_wool") : "white_wool"; }
+            if (n.Contains("sign"))
+            {
+                if (n.Contains("dark_oak")) return "dark_oak_planks";
+                if (n.Contains("spruce")) return "spruce_planks";
+                if (n.Contains("jungle")) return "jungle_planks";
+                if (n.Contains("birch")) return "birch_planks";
+                if (n.Contains("acacia")) return "acacia_planks";
+                return "oak_planks";
+            }
+
+            if (n.EndsWith("_stairs") || n.EndsWith("_slab") || n.EndsWith("_wall") || n.EndsWith("_fence") || n.EndsWith("_fence_gate"))
+            {
+                string b = n;
+                if (b.EndsWith("_fence_gate")) b = b.Substring(0, b.Length - 11);
+                else if (b.EndsWith("_stairs")) b = b.Substring(0, b.Length - 7);
+                else if (b.EndsWith("_slab")) b = b.Substring(0, b.Length - 5);
+                else if (b.EndsWith("_wall")) b = b.Substring(0, b.Length - 5);
+                else if (b.EndsWith("_fence")) b = b.Substring(0, b.Length - 6);
+
+                string[] tries = {
+                    b, b + "s", b + "_planks", b + "_block",
+                    b.Replace("brick", "bricks"), b.Replace("tile", "tiles"),
+                    b.Replace("smooth_", ""), b + "_top", b + "_side"
+                };
+                foreach (string cand in tries)
+                    if (_texLoader.ContainsKey(cand)) return cand;
+            }
+
+            if (_texLoader.ContainsKey(n)) return n;
+            if (_texLoader.ContainsKey(n + "_top")) return n + "_top";
+            if (_texLoader.ContainsKey(n + "_side")) return n + "_side";
+            return "stone";
+        }
+
+        public int GetFaceMat(BlockState bs, int face, bool isSnowyGrass)
+        {
+            string png = ResolveBlockTexture(bs, face, isSnowyGrass,
+                out bool isTrans, out bool isDouble, out bool isGlossy,
+                out bool applyTint, out byte tR, out byte tG, out byte tB,
+                out byte alphaOv, out string ovPng, out bool opLeaves);
+
+            int cm = BlockColMat(bs.Name);
+            int st = ColMatToSurfType(cm);
+            string key = png;
+            if (applyTint) key += string.Format("_{0:x2}{1:x2}{2:x2}", tR, tG, tB);
+            if (!string.IsNullOrEmpty(ovPng)) key += "_ov";
+            if (opLeaves) key += "_op";
+            if (isTrans) key += (isDouble ? "_td" : "_tr");
+            if (alphaOv > 0) key += "_a" + alphaOv;
+
+            return RegisterMinecraftMat(key, png, isTrans, isDouble, isGlossy, st, tR, tG, tB, applyTint, alphaOv, ovPng, opLeaves);
+        }
+    }
+}
