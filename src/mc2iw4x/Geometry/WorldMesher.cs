@@ -18,6 +18,7 @@ namespace Mc2Iw4x.Geometry
 
         public List<ColBox> ColBoxes { get; } = new List<ColBox>();
         public List<ColBox> LavaBoxes { get; } = new List<ColBox>();
+        public WorldLighter Lighter { get; set; }
         public List<BspPlane> BspPlanes { get; } = new List<BspPlane>();
         public List<BspNode> BspNodes { get; } = new List<BspNode>();
         public List<BspLeaf> BspLeafs { get; } = new List<BspLeaf>();
@@ -54,9 +55,9 @@ namespace Mc2Iw4x.Geometry
         public float MzToWy(float mz) => (_cz - mz) * _s;
         public float MyToWz(float my) => (my - 3.0f) * _s;
 
-        private float WxToMx(float wx) => _cfg.MirrorX ? (_cx - wx / _s) : (_cx + wx / _s);
-        private float WyToMz(float wy) => _cz - wy / _s;
-        private float WzToMy(float wz) => 3.0f + wz / _s;
+        public float WxToMx(float wx) => _cfg.MirrorX ? (_cx - wx / _s) : (_cx + wx / _s);
+        public float WyToMz(float wy) => _cz - wy / _s;
+        public float WzToMy(float wz) => 3.0f + wz / _s;
 
         private static uint PackUnitVec(Vec3 v)
         {
@@ -221,6 +222,7 @@ namespace Mc2Iw4x.Geometry
 
             // 0. Compute 3D voxel skylight + colored block-light propagation (torches, lanterns, lava, light blocks, etc.)
             _lighter = new WorldLighter(_vol, log);
+            res.Lighter = _lighter;
 
             // 1. Face-culled full opaque cubes
             for (int x = 0; x < WX; x++)

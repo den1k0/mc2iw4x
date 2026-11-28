@@ -136,7 +136,7 @@ namespace Mc2Iw4x.Iw4x
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_primary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x32, lmPri);
                 byte[] lmSec = new byte[64 * 64 * 4]; for (int i = 0; i < lmSec.Length; i += 4) { lmSec[i] = 192; lmSec[i + 1] = 190; lmSec[i + 2] = 188; lmSec[i + 3] = 255; }
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_secondary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x15, lmSec);
-                byte[] cube = IwiWriter.GenerateProceduralCubemap64(cfg.EnableSnowFx || cfg.BiomePreset == "Snowy Taiga");
+                byte[] cube = IwiWriter.GenerateProceduralCubemap64(cfg.EnableSnowFx || cfg.BiomePreset == "Snowy Taiga", isIndoor);
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "reflection_probe0.iw4xImage"), 5, 1, 1, 64, 64, 1, 0x15, cube);
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "reflection_probe1.iw4xImage"), 5, 1, 1, 64, 64, 1, 0x15, cube);
             }
@@ -241,9 +241,10 @@ namespace Mc2Iw4x.Iw4x
                 bw.Write((uint)1); bw.Write((int)1); bw.Write((uint)2); bw.Write((uint)1);
                 bw.Write(Encoding.ASCII.GetBytes(bspPath + "\0")); bw.Write(new byte[68]);
                 byte[] sun = new byte[68]; sun[0] = 1;
-                Buffer.BlockCopy(BitConverter.GetBytes(1.0f), 0, sun, 4, 4);
-                Buffer.BlockCopy(BitConverter.GetBytes(0.98f), 0, sun, 8, 4);
-                Buffer.BlockCopy(BitConverter.GetBytes(0.94f), 0, sun, 12, 4);
+                float sunScale = isIndoor ? 0.42f : 0.90f;
+                Buffer.BlockCopy(BitConverter.GetBytes(1.0f * sunScale), 0, sun, 4, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(0.98f * sunScale), 0, sun, 8, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(0.94f * sunScale), 0, sun, 12, 4);
                 Buffer.BlockCopy(BitConverter.GetBytes(sunDir.X), 0, sun, 16, 4);
                 Buffer.BlockCopy(BitConverter.GetBytes(sunDir.Y), 0, sun, 20, 4);
                 Buffer.BlockCopy(BitConverter.GetBytes(sunDir.Z), 0, sun, 24, 4);
@@ -251,7 +252,7 @@ namespace Mc2Iw4x.Iw4x
             }
 
             // 6. Write ClipMap JSON & GfxWorld binary
-            WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesh, modSrc, isIndoor);
+            WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesher, mesh, modSrc, isIndoor);
 
             // 7. Write GSC scripts, Vision, Zone CSVs, and Arena
             WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir);
@@ -436,7 +437,7 @@ namespace Mc2Iw4x.Iw4x
             log?.Invoke($"Spawns: {defCount} defenders, {atkCount} attackers, {dynList.Count} dynamic | SnD Site A=({sAX},{sAY},{sAZ}), Site B=({sBX},{sBY},{sBZ})");
         }
 
-        private static void WriteClipMapAndGfxWorld(string mapName, string bspPath, MaterialCatalog cat, MeshBuildResult mesh, string modSrc, bool isIndoor)
+        private static void WriteClipMapAndGfxWorld(string mapName, string bspPath, MaterialCatalog cat, WorldMesher mesher, MeshBuildResult mesh, string modSrc, bool isIndoor)
         {
             // ClipMap JSON
             using (var sw = new StreamWriter(Path.Combine(modSrc, "clipmap", mapName + ".iw4x.json"), false, Encoding.ASCII))
@@ -532,11 +533,117 @@ namespace Mc2Iw4x.Iw4x
                 setI32(0x060, 1); setU32(0x064, 1); setU32(0x068, 1); setU32(0x06C, 1);
                 setU32(0x070, 0); setU32(0x074, 0); setU32(0x078, (uint)mesh.AllVerts.Count); setU32(0x07C, 1); setU32(0x080, 0);
                 setU32(0x084, 4); setU32(0x088, 1); setU32(0x08C, 0); setU32(0x090, (uint)mesh.AllIndices.Count); setU32(0x094, 1);
+                // Build real 3D spatial GfxLightGrid sampled from WorldLighter so viewmodel gun/hands & players
+                // dynamically darken in unlit rooms, glow warm near torches/lava, and only take direct sun outdoors!
+                ushort lgMinX = (ushort)Math.Max(0, Math.Min(8190, (int)Math.Floor(mesh.BxMin / 32.0f) + 4096 - 1));
+                ushort lgMaxX = (ushort)Math.Max(lgMinX, Math.Min(8191, (int)Math.Ceiling(mesh.BxMax / 32.0f) + 4096 + 1));
+                ushort lgMinY = (ushort)Math.Max(0, Math.Min(8190, (int)Math.Floor(mesh.ByMin / 32.0f) + 4096 - 1));
+                ushort lgMaxY = (ushort)Math.Max(lgMinY, Math.Min(8191, (int)Math.Ceiling(mesh.ByMax / 32.0f) + 4096 + 1));
+                ushort lgMinZ = (ushort)Math.Max(0, Math.Min(4094, (int)Math.Floor(mesh.BzMin / 64.0f) + 2048 - 1));
+                ushort lgMaxZ = (ushort)Math.Max(lgMinZ, Math.Min(4095, (int)Math.Ceiling(mesh.BzMax / 64.0f) + 2048 + 1));
+                if (lgMaxX - lgMinX + 1 > 510) lgMaxX = (ushort)(lgMinX + 509);
+                if (lgMaxY - lgMinY + 1 > 510) lgMaxY = (ushort)(lgMinY + 509);
+                if (lgMaxZ - lgMinZ + 1 > 64) lgMaxZ = (ushort)(lgMinZ + 63);
+
+                int lgColCount = lgMaxX - lgMinX + 1;
+                int lgRowCount = lgMaxY - lgMinY + 1;
+                int lgZCount = lgMaxZ - lgMinZ + 1;
+                int lgEntryCount = lgRowCount * lgColCount * lgZCount;
+
+                var lgColors = new List<byte[]>();
+                var lgColorMap = new Dictionary<int, ushort>();
+                Func<byte, byte, byte, ushort> getOrAddColor = (ur, ug, ub) =>
+                {
+                    // Quantize to step 6 so palette stays compact (< 1000 colors) with smooth gradients
+                    byte qr = (byte)Math.Min(240, (ur / 6) * 6);
+                    byte qg = (byte)Math.Min(240, (ug / 6) * 6);
+                    byte qb = (byte)Math.Min(240, (ub / 6) * 6);
+                    int key = (qr << 16) | (qg << 8) | qb;
+                    if (lgColorMap.TryGetValue(key, out ushort existing)) return existing;
+                    ushort id = (ushort)lgColors.Count;
+                    byte lr = (byte)(qr * 0.66f), lg = (byte)(qg * 0.66f), lb = (byte)(qb * 0.66f);
+                    byte[] pal = new byte[56 * 3];
+                    for (int k = 0; k < 56; k++)
+                    {
+                        pal[k * 3 + 0] = (k < 28) ? qr : lr;
+                        pal[k * 3 + 1] = (k < 28) ? qg : lg;
+                        pal[k * 3 + 2] = (k < 28) ? qb : lb;
+                    }
+                    lgColors.Add(pal);
+                    lgColorMap[key] = id;
+                    return id;
+                };
+                // Color[0] = dark indoor fallback
+                getOrAddColor(14, 14, 17);
+
+                var lgEntries = new byte[lgEntryCount * 4];
+                int ePos = 0;
+                for (int ry = 0; ry < lgRowCount; ry++)
+                {
+                    float wy = ((lgMinY + ry) - 4096) * 32.0f + 16.0f;
+                    for (int cx = 0; cx < lgColCount; cx++)
+                    {
+                        float wx = ((lgMinX + cx) - 4096) * 32.0f + 16.0f;
+                        for (int zk = 0; zk < lgZCount; zk++)
+                        {
+                            float wz = ((lgMinZ + zk) - 2048) * 64.0f + 24.0f;
+                            float sky = isIndoor ? 0f : 1f, blR = 0f, blG = 0f, blB = 0f;
+                            if (mesh.Lighter != null)
+                            {
+                                // Sample at lower & upper half of the 64-unit Z cell so standing on solid floors picks the room air light
+                                mesh.Lighter.SampleVoxel(mesher.WxToMx(wx), mesher.WzToMy(wz), mesher.WyToMz(wy), out float s1, out float r1, out float g1, out float b1);
+                                mesh.Lighter.SampleVoxel(mesher.WxToMx(wx), mesher.WzToMy(wz + 32.0f), mesher.WyToMz(wy), out float s2, out float r2, out float g2, out float b2);
+                                sky = Math.Max(s1, s2);
+                                blR = Math.Max(r1, r2);
+                                blG = Math.Max(g1, g2);
+                                blB = Math.Max(b1, b2);
+                            }
+                            byte cr = (byte)Math.Min(215, (int)(15 + sky * 78 + blR * 135));
+                            byte cg = (byte)Math.Min(215, (int)(15 + sky * 80 + blG * 135));
+                            byte cb = (byte)Math.Min(220, (int)(18 + sky * 86 + blB * 135));
+                            ushort cIdx = getOrAddColor(cr, cg, cb);
+                            // Only cells genuinely open to the sky receive direct sun primaryLight (with shadow trace);
+                            // indoors/under roof uses primaryLightIndex = 0 so gun/hands match dark rooms & warm torches!
+                            byte primaryLight = (sky >= 0.55f) ? (byte)1 : (byte)0;
+                            byte needsTrace = (primaryLight == 1) ? (byte)1 : (byte)0;
+                            lgEntries[ePos + 0] = (byte)(cIdx & 0xFF);
+                            lgEntries[ePos + 1] = (byte)(cIdx >> 8);
+                            lgEntries[ePos + 2] = primaryLight;
+                            lgEntries[ePos + 3] = needsTrace;
+                            ePos += 4;
+                        }
+                    }
+                }
+
+                // Pack per-row GfxLightGridRow blocks (12-byte header + (colRun, zRun, zOff) triples padded to 4-byte multiple)
+                var lgRowOffsets = new ushort[lgRowCount];
+                var lgRawRowData = new List<byte>(lgRowCount * 16);
+                for (int ry = 0; ry < lgRowCount; ry++)
+                {
+                    lgRowOffsets[ry] = (ushort)(lgRawRowData.Count / 4);
+                    uint firstEnt = (uint)(ry * lgColCount * lgZCount);
+                    lgRawRowData.AddRange(BitConverter.GetBytes(lgMinX));
+                    lgRawRowData.AddRange(BitConverter.GetBytes((ushort)lgColCount));
+                    lgRawRowData.AddRange(BitConverter.GetBytes(lgMinZ));
+                    lgRawRowData.AddRange(BitConverter.GetBytes((ushort)lgZCount));
+                    lgRawRowData.AddRange(BitConverter.GetBytes(firstEnt));
+                    int rem = lgColCount;
+                    while (rem > 0)
+                    {
+                        int chunk = Math.Min(255, rem);
+                        lgRawRowData.Add((byte)chunk);
+                        lgRawRowData.Add((byte)lgZCount);
+                        lgRawRowData.Add((byte)0);
+                        rem -= chunk;
+                    }
+                    while ((lgRawRowData.Count & 3) != 0) lgRawRowData.Add(0);
+                }
+
                 hdr[0x098] = 0; setU32(0x09C, 1);
-                setU16(0x0A0, 4032); setU16(0x0A2, 4032); setU16(0x0A4, 2047);
-                setU16(0x0A6, 4160); setU16(0x0A8, 4160); setU16(0x0AA, 2047);
-                setU32(0x0AC, 1); setU32(0x0B0, 0); setU32(0x0B4, 1); setU32(0x0B8, 16); setU32(0x0BC, 1);
-                setU32(0x0C0, 129); setU32(0x0C4, 1); setU32(0x0C8, 2); setU32(0x0CC, 1);
+                setU16(0x0A0, lgMinX); setU16(0x0A2, lgMinY); setU16(0x0A4, lgMinZ);
+                setU16(0x0A6, lgMaxX); setU16(0x0A8, lgMaxY); setU16(0x0AA, lgMaxZ);
+                setU32(0x0AC, 1); setU32(0x0B0, 0); setU32(0x0B4, 1); setU32(0x0B8, (uint)lgRawRowData.Count); setU32(0x0BC, 1);
+                setU32(0x0C0, (uint)lgEntryCount); setU32(0x0C4, 1); setU32(0x0C8, (uint)lgColors.Count); setU32(0x0CC, 1);
                 setI32(0x0D0, 1 + SubHalfSizes.Length); setU32(0x0D4, 1);
                 setF32(0x0D8, mesh.WorldBounds.Mid.X); setF32(0x0DC, mesh.WorldBounds.Mid.Y); setF32(0x0E0, mesh.WorldBounds.Mid.Z);
                 setF32(0x0E4, mesh.WorldBounds.Half.X); setF32(0x0E8, mesh.WorldBounds.Half.Y); setF32(0x0EC, mesh.WorldBounds.Half.Z);
@@ -576,13 +683,10 @@ namespace Mc2Iw4x.Iw4x
                 foreach (var v in mesh.AllVerts) { bw.Write(v.Pos.X); bw.Write(v.Pos.Y); bw.Write(v.Pos.Z); bw.Write(v.BinormalSign); bw.Write(v.Color); bw.Write(v.U); bw.Write(v.V); bw.Write(v.LmU); bw.Write(v.LmV); bw.Write(v.Normal); bw.Write(v.Tangent); }
                 bw.Write((uint)0);
                 foreach (var idx in mesh.AllIndices) bw.Write(idx);
-                for (int r = 0; r < 129; r++) bw.Write((ushort)0);
-                bw.Write((ushort)4032); bw.Write((ushort)129); bw.Write((ushort)2047); bw.Write((ushort)1);
-                bw.Write((uint)0); bw.Write((byte)129); bw.Write((byte)1); bw.Write((byte)0); bw.Write((byte)0);
-                for (int e = 0; e < 129; e++) { bw.Write((ushort)1); bw.Write((byte)1); bw.Write((byte)0); }
-                byte lgHiR = isIndoor ? (byte)48 : (byte)74, lgHiG = isIndoor ? (byte)48 : (byte)76, lgHiB = isIndoor ? (byte)52 : (byte)80;
-                byte lgLoR = isIndoor ? (byte)32 : (byte)50, lgLoG = isIndoor ? (byte)32 : (byte)52, lgLoB = isIndoor ? (byte)36 : (byte)56;
-                for (int ci = 0; ci < 2; ci++) for (int k = 0; k < 56; k++) { bw.Write((k < 28) ? lgHiR : lgLoR); bw.Write((k < 28) ? lgHiG : lgLoG); bw.Write((k < 28) ? lgHiB : lgLoB); }
+                for (int r = 0; r < lgRowCount; r++) bw.Write(lgRowOffsets[r]);
+                bw.Write(lgRawRowData.ToArray());
+                bw.Write(lgEntries);
+                foreach (var pal in lgColors) bw.Write(pal);
                 bw.Write(new byte[24]);
                 bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
                 bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
@@ -659,7 +763,7 @@ namespace Mc2Iw4x.Iw4x
                     var b = mesh.LavaBoxes[i];
                     lavaFunc.AppendLine(string.Format(Inv,
                         "    boxes[{0}] = spawnStruct(); boxes[{0}].mn = ({1:F1}, {2:F1}, {3:F1}); boxes[{0}].mx = ({4:F1}, {5:F1}, {6:F1});",
-                        i, b.Min.X - 10f, b.Min.Y - 10f, b.Min.Z - 44f, b.Max.X + 10f, b.Max.Y + 10f, b.Max.Z + 6f));
+                        i, b.Min.X - 12f, b.Min.Y - 12f, b.Min.Z - 48f, b.Max.X + 12f, b.Max.Y + 12f, b.Max.Z + 10f));
                 }
                 lavaFunc.AppendLine("    for ( ;; )");
                 lavaFunc.AppendLine("    {");
@@ -675,7 +779,10 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("                b = boxes[i];");
                 lavaFunc.AppendLine("                if ( o[0] >= b.mn[0] && o[0] <= b.mx[0] && o[1] >= b.mn[1] && o[1] <= b.mx[1] && o[2] >= b.mn[2] && o[2] <= b.mx[2] )");
                 lavaFunc.AppendLine("                {");
-                lavaFunc.AppendLine("                    p finishPlayerDamage( p, p, 18, 0, \"MOD_TRIGGER_HURT\", \"none\", o, (0, 0, 1), \"none\", 0 );");
+                lavaFunc.AppendLine("                    if ( isDefined( level.callbackPlayerDamage ) )");
+                lavaFunc.AppendLine("                        p thread [[ level.callbackPlayerDamage ]]( p, p, 18, 0, \"MOD_TRIGGER_HURT\", \"none\", o, (0, 0, 1), \"none\", 0 );");
+                lavaFunc.AppendLine("                    else");
+                lavaFunc.AppendLine("                        p finishPlayerDamage( p, p, 18, 0, \"MOD_TRIGGER_HURT\", \"none\", o, (0, 0, 1), \"none\", 0, 0 );");
                 lavaFunc.AppendLine("                    break;");
                 lavaFunc.AppendLine("                }");
                 lavaFunc.AppendLine("            }");

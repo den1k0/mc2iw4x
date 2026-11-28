@@ -107,7 +107,7 @@ namespace Mc2Iw4x.Textures
             }
         }
 
-        public static byte[] GenerateProceduralCubemap64(bool snowy)
+        public static byte[] GenerateProceduralCubemap64(bool snowy, bool isIndoor = false)
         {
             using (var ms = new MemoryStream())
             {
@@ -116,7 +116,13 @@ namespace Mc2Iw4x.Textures
                         for (int x = 0; x < 64; x++)
                         {
                             byte r, g, b;
-                            if (snowy)
+                            if (isIndoor)
+                            {
+                                r = (face == 2) ? (byte)24 : (face == 3 ? (byte)14 : (byte)20);
+                                g = (face == 2) ? (byte)24 : (face == 3 ? (byte)14 : (byte)20);
+                                b = (face == 2) ? (byte)28 : (face == 3 ? (byte)16 : (byte)24);
+                            }
+                            else if (snowy)
                             {
                                 r = (face == 2) ? (byte)155 : (face == 3 ? (byte)165 : (byte)162);
                                 g = (face == 2) ? (byte)176 : (face == 3 ? (byte)172 : (byte)176);
