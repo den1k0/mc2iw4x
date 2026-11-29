@@ -24,6 +24,7 @@ namespace Mc2Iw4x.Gui
         private readonly NumericUpDown _numScale = new NumericUpDown();
         private readonly ComboBox _cmbBiome = new ComboBox();
         private readonly ComboBox _cmbWeather = new ComboBox();
+        private readonly ComboBox _cmbSky = new ComboBox();
         private readonly ComboBox _cmbFactions = new ComboBox();
         private readonly CheckBox _chkCompile = new CheckBox();
         private readonly CheckBox _chkClean = new CheckBox();
@@ -134,6 +135,11 @@ namespace Mc2Iw4x.Gui
             _cmbWeather.Items.AddRange(new object[] { "Snow (Derail)", "Rain (Underpass)", "Overcast Fog", "Clear Day", "Indoor / Dungeon", "None (No FX/Fog)" });
             StyleControl(_cmbWeather);
             y = AddLabeledRow(leftScroll, "Weather / FX:", _cmbWeather, y);
+
+            _cmbSky.DropDownStyle = ComboBoxStyle.DropDownList;
+            foreach (var sp in MapBuildConfig.SkyPresets) _cmbSky.Items.Add(sp.Label);
+            StyleControl(_cmbSky);
+            y = AddLabeledRow(leftScroll, "Skybox:", _cmbSky, y);
 
             _cmbFactions.DropDownStyle = ComboBoxStyle.DropDownList;
             _cmbFactions.Items.AddRange(new object[] {
@@ -353,6 +359,7 @@ namespace Mc2Iw4x.Gui
             _numScale.Value = (decimal)Math.Max(16f, Math.Min(72f, cfg.BlockScale));
             _cmbBiome.SelectedItem = _cmbBiome.Items.Contains(cfg.BiomePreset) ? cfg.BiomePreset : "Snowy Taiga";
             _cmbWeather.SelectedItem = _cmbWeather.Items.Contains(cfg.WeatherPreset) ? cfg.WeatherPreset : "Snow (Derail)";
+            _cmbSky.SelectedItem = _cmbSky.Items.Contains(cfg.SkyPreset) ? cfg.SkyPreset : "Auto (From Weather)";
             _cmbFactions.SelectedIndex = cfg.AlliesChar == "us_army" ? (cfg.AxisChar == "opforce_airborne" ? 2 : 1)
                                        : (cfg.AlliesChar == "seals_udt" ? 3 : 0);
             _chkCompile.Checked = cfg.CompileWithZoneBuilder;
@@ -383,6 +390,7 @@ namespace Mc2Iw4x.Gui
                 MirrorX = _chkMirrorX.Checked
             };
             cfg.ApplyWeatherPreset(_cmbWeather.SelectedItem?.ToString() ?? "Snow (Derail)");
+            cfg.ApplySkyPreset(_cmbSky.SelectedItem?.ToString() ?? "Auto (From Weather)");
 
             switch (_cmbFactions.SelectedIndex)
             {

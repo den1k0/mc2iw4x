@@ -31,6 +31,7 @@ namespace Mc2Iw4x.Geometry
 
         private readonly Dictionary<string, int> _matByKey = new Dictionary<string, int>();
         private int _signCounter = 0;
+        private int _bannerCounter = 0;
 
         public List<MatDef> Materials { get; } = new List<MatDef>();
         public Dictionary<string, byte[]> IwiFiles { get; } = new Dictionary<string, byte[]>();
@@ -147,6 +148,7 @@ namespace Mc2Iw4x.Geometry
             n == "minecraft:enchanting_table" || n == "minecraft:brewing_stand" || n == "minecraft:end_portal_frame" ||
             n == "minecraft:cake" || n == "minecraft:farmland" || n == "minecraft:cactus" || n == "minecraft:bamboo" ||
             n == "minecraft:azalea" || n == "minecraft:flowering_azalea" ||
+            n == "minecraft:pink_petals" || n == "minecraft:leaf_litter" || n == "minecraft:wildflowers" ||
             n == "minecraft:sculk_sensor" || n == "minecraft:calibrated_sculk_sensor" || n == "minecraft:sculk_shrieker";
 
         public static bool IsGlassOrIce(string n) => n.Contains("glass") || n == "minecraft:ice" || n == "minecraft:slime_block" || n == "minecraft:honey_block" || n == "minecraft:beacon" || n.Contains("copper_grate");
@@ -304,6 +306,88 @@ namespace Mc2Iw4x.Geometry
             return id;
         }
 
+        public int RegisterBannerMat(string baseColorName, BannerData bd)
+        {
+            string patSig = "";
+            if (bd != null && bd.Patterns != null)
+                foreach (var p in bd.Patterns) patSig += "|" + p.Pattern + ":" + p.Color;
+            string sig = "BN|" + (baseColorName ?? "white") + patSig;
+            if (_matByKey.TryGetValue(sig, out int existing)) return existing;
+
+            byte[] rgba = BannerRenderer.RenderBannerRGBA(_texLoader, baseColorName, bd, out int W, out int H, out byte ar, out byte ag, out byte ab);
+            string imgName = _prefix + "_ban_" + (_bannerCounter++);
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(W, H, rgba, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = sig, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = 4, AvgR = ar, AvgG = ag, AvgB = ab
+            });
+            _matByKey[sig] = id;
+            return id;
+        }
+
+        public int RegisterRedstoneMat(bool cN, bool cS, bool cE, bool cW, int power)
+        {
+            // Quantize power into 4 visual tiers so material count stays small (<= 64) while showing lit/unlit glow!
+            int pTier = (power <= 0) ? 0 : (power <= 5 ? 1 : (power <= 10 ? 2 : 3));
+            int mask = (cN ? 1 : 0) | (cS ? 2 : 0) | (cE ? 4 : 0) | (cW ? 8 : 0);
+            string key = $"rs_m{mask}_p{pTier}";
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+
+            byte[] dot = _texLoader.LoadPngRGBA("redstone_dust_dot", out int dw, out int dh, _warn);
+            byte[] lineNS = _texLoader.LoadPngRGBA("redstone_dust_line0", out int lw, out int lh, _warn);
+            byte[] lineEW = MinecraftTextureLoader.Rotate90CW(lineNS, lw, lh);
+            int sz = Math.Max(16, Math.Min(dw, lw));
+            byte[] canvas = new byte[sz * sz * 4];
+
+            Action<byte[], int, int, int, int> blitOver = (src, xMin, yMin, xMax, yMax) =>
+            {
+                for (int y = yMin; y < yMax; y++)
+                    for (int x = xMin; x < xMax; x++)
+                    {
+                        int i = (y * sz + x) * 4;
+                        int a = src[i + 3];
+                        if (a > canvas[i + 3])
+                        {
+                            canvas[i + 0] = src[i + 0];
+                            canvas[i + 1] = src[i + 1];
+                            canvas[i + 2] = src[i + 2];
+                            canvas[i + 3] = (byte)a;
+                        }
+                    }
+            };
+
+            int half = sz / 2;
+            bool straightNS = cN && cS && !cE && !cW;
+            bool straightEW = cE && cW && !cN && !cS;
+            if (!straightNS && !straightEW) blitOver(dot, 0, 0, sz, sz);
+            if (cN) blitOver(lineNS, 0, 0, sz, half + 2);
+            if (cS) blitOver(lineNS, 0, half - 2, sz, sz);
+            if (cW) blitOver(lineEW, 0, 0, half + 2, sz);
+            if (cE) blitOver(lineEW, half - 2, 0, sz, sz);
+
+            // Authentic Minecraft redstone power tint (dark crimson unpowered -> bright glowing scarlet powered)
+            byte tR = (pTier == 0) ? (byte)96 : (pTier == 1 ? (byte)165 : (pTier == 2 ? (byte)215 : (byte)255));
+            byte tG = (pTier == 0) ? (byte)6  : (pTier == 1 ? (byte)14  : (pTier == 2 ? (byte)24  : (byte)42));
+            byte tB = (pTier == 0) ? (byte)6  : (byte)8;
+            MinecraftTextureLoader.MultiplyTint(canvas, tR, tG, tB);
+
+            byte[] up = MinecraftTextureLoader.NearestUpscale(canvas, sz, sz, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = true, IsCutout = true, IsDoubleSided = true, IsGlossy = false,
+                IsSky = false, SurfType = 17, AvgR = tR, AvgG = tG, AvgB = tB
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
         public string ResolveBlockTexture(BlockState bs, int face, bool isSnowyGrass,
             out bool isTrans, out bool isDouble, out bool isGlossy,
             out bool applyTint, out byte tR, out byte tG, out byte tB,
@@ -348,7 +432,15 @@ namespace Mc2Iw4x.Geometry
             if (n == "cactus") return (face == 0) ? "cactus_top" : (face == 1 ? "cactus_bottom" : "cactus_side");
             if (n == "cake") return (face == 0) ? "cake_top" : (face == 1 ? "cake_bottom" : "cake_side");
             if (n == "farmland") return (face == 0) ? "farmland_moist" : "dirt";
-            if (n == "beehive" || n == "bee_nest") return (face <= 1) ? (n + "_top") : (face == 2 ? (n + "_front") : (n + "_side"));
+            Func<int, bool> isFrontFace = f =>
+                (bs.Facing == "east" && f == 2) || (bs.Facing == "west" && f == 3) ||
+                (bs.Facing == "north" && f == 4) || (bs.Facing == "south" && f == 5) ||
+                (string.IsNullOrEmpty(bs.Facing) && f == 2);
+            if (n == "beehive") return (face <= 1) ? "beehive_end" : (isFrontFace(face) ? "beehive_front" : "beehive_side");
+            if (n == "bee_nest") return (face == 0) ? "bee_nest_top" : (face == 1 ? "bee_nest_bottom" : (isFrontFace(face) ? "bee_nest_front" : "bee_nest_side"));
+            if (n == "pink_petals") { isTrans = true; isDouble = true; return (face == 5 && _texLoader.ContainsKey("pink_petals_stem")) ? "pink_petals_stem" : "pink_petals"; }
+            if (n == "wildflowers") { isTrans = true; isDouble = true; return (face == 5 && _texLoader.ContainsKey("wildflowers_stem")) ? "wildflowers_stem" : "wildflowers"; }
+            if (n == "leaf_litter") { isTrans = true; isDouble = true; applyTint = true; tR = 166; tG = 114; tB = 64; return "leaf_litter"; }
             if (n == "crafter") return (face == 0) ? "crafter_top" : (face == 1 ? "crafter_bottom" : (face == 2 ? "crafter_south" : "crafter_east"));
             if (n == "ochre_froglight" || n == "verdant_froglight" || n == "pearlescent_froglight") return (face <= 1) ? (n + "_top") : (n + "_side");
             if (n == "quartz_block" || n == "smooth_quartz") return (face == 0) ? "quartz_block_top" : (face == 1 ? "quartz_block_bottom" : "quartz_block_side");
@@ -525,7 +617,15 @@ namespace Mc2Iw4x.Geometry
             if (n == "smooth_stone" || n == "smooth_stone_slab") return (n == "smooth_stone_slab" && face >= 2) ? "smooth_stone_slab_side" : "smooth_stone";
             if (n == "bookshelf") return (face <= 1) ? "oak_planks" : "bookshelf";
             if (n == "chiseled_bookshelf") return (face <= 1) ? "chiseled_bookshelf_top" : (face == 2 ? "chiseled_bookshelf_occupied" : "chiseled_bookshelf_side");
-            if (n == "barrel") return (face == 0) ? "barrel_top" : (face == 1 ? "barrel_bottom" : "barrel_side");
+            if (n == "barrel")
+            {
+                if (bs.Facing == "down") return (face == 1) ? "barrel_top" : (face == 0 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "east") return (face == 2) ? "barrel_top" : (face == 3 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "west") return (face == 3) ? "barrel_top" : (face == 2 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "north") return (face == 4) ? "barrel_top" : (face == 5 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "south") return (face == 5) ? "barrel_top" : (face == 4 ? "barrel_bottom" : "barrel_side");
+                return (face == 0) ? "barrel_top" : (face == 1 ? "barrel_bottom" : "barrel_side");
+            }
             if (n == "crafting_table") return (face == 0) ? "crafting_table_top" : (face == 1 ? "oak_planks" : "crafting_table_front");
             if (n == "cartography_table") return (face == 0) ? "cartography_table_top" : (face == 1 ? "dark_oak_planks" : "cartography_table_side1");
             if (n == "fletching_table") return (face == 0) ? "fletching_table_top" : (face == 1 ? "birch_planks" : "fletching_table_front");

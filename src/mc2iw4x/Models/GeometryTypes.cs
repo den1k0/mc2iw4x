@@ -36,9 +36,32 @@ namespace Mc2Iw4x.Models
         public string Axis, Facing, Half, Type, Shape, Face, VertDir, Thick, Part;
         public bool Open, Lit, Hanging, Powered, Waterlogged;
         public string Hinge;
-        public int Layers, Level, Rotation, Candles;
+        public int Layers, Level, Rotation, Candles, Power, Amount;
         public bool FaceUp, FaceDown, FaceN, FaceS, FaceE, FaceW;
         public string WallN, WallS, WallE, WallW;
+    }
+
+    public sealed class BannerPatternLayer
+    {
+        public string Pattern;
+        public string Color;
+    }
+
+    public sealed class BannerData
+    {
+        public List<BannerPatternLayer> Patterns = new List<BannerPatternLayer>();
+    }
+
+    public sealed class BlockDisplayEntity
+    {
+        public float X, Y, Z;
+        public float Tx, Ty, Tz;
+        public float Sx = 1f, Sy = 1f, Sz = 1f;
+        public float[] LeftRot = new float[] { 0f, 0f, 0f, 1f };
+        public float[] RightRot = new float[] { 0f, 0f, 0f, 1f };
+        public float[] Matrix16; // Optional raw 4x4 row-major matrix
+        public float Yaw, Pitch;
+        public BlockState State;
     }
 
     public sealed class SignData
@@ -101,6 +124,8 @@ namespace Mc2Iw4x.Models
         public int WZ { get; set; }
         public BlockState[,,] Blocks { get; set; }
         public Dictionary<int, SignData> SignDataMap { get; set; } = new Dictionary<int, SignData>();
+        public Dictionary<int, BannerData> BannerDataMap { get; set; } = new Dictionary<int, BannerData>();
+        public List<BlockDisplayEntity> BlockDisplays { get; set; } = new List<BlockDisplayEntity>();
         public List<NbtMarker> Markers { get; set; } = new List<NbtMarker>();
 
         public int BlockKey(int x, int y, int z) => (x * WY + y) * WZ + z;

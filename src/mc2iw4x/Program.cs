@@ -78,6 +78,9 @@ namespace Mc2Iw4x
                     case "--weather":
                         cfg.ApplyWeatherPreset(next());
                         break;
+                    case "--sky":
+                        cfg.ApplySkyPreset(next());
+                        break;
                     case "--mcfunction":
                         mcFunctionPath = next();
                         break;
@@ -161,6 +164,7 @@ Options:
   --scale <units>          IW4 units per Minecraft block (default: 36)
   --biome <preset>         Snowy Taiga | Plains | Forest | Desert | Jungle
   --weather <preset>       ""Snow (Derail)"" | ""Rain (Underpass)"" | ""Overcast Fog"" | ""Clear Day"" | ""Indoor / Dungeon"" | ""None (No FX/Fog)""
+  --sky <preset|image>     ""Auto (From Weather)"" | ""Clear Blue Day (Bailout)"" | ""Stormy Dark (Gulag)"" | ""Sunset / Golden (Boneyard)"" | etc.
   --mirror-x               Mirror map horizontally along X axis
   --no-compile             Generate IW4x source files and .iwd without invoking ZoneBuilder
   --keep-temp              Keep temporary mods/<map>_src and userraw/dump folders after compile

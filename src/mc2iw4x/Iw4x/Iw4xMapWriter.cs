@@ -763,7 +763,7 @@ namespace Mc2Iw4x.Iw4x
                     var b = mesh.LavaBoxes[i];
                     lavaFunc.AppendLine(string.Format(Inv,
                         "    boxes[{0}] = spawnStruct(); boxes[{0}].mn = ({1:F1}, {2:F1}, {3:F1}); boxes[{0}].mx = ({4:F1}, {5:F1}, {6:F1});",
-                        i, b.Min.X - 12f, b.Min.Y - 12f, b.Min.Z - 48f, b.Max.X + 12f, b.Max.Y + 12f, b.Max.Z + 10f));
+                        i, b.Min.X - 1f, b.Min.Y - 1f, b.Min.Z - 34f, b.Max.X + 1f, b.Max.Y + 1f, b.Max.Z - 4f));
                 }
                 lavaFunc.AppendLine("    for ( ;; )");
                 lavaFunc.AppendLine("    {");

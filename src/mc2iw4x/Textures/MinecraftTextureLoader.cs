@@ -33,6 +33,8 @@ namespace Mc2Iw4x.Textures
                         key = "hsign_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/signs/", StringComparison.OrdinalIgnoreCase))
                         key = "sign_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/banner/", StringComparison.OrdinalIgnoreCase))
+                        key = "banner_" + Path.GetFileNameWithoutExtension(entry.Name);
 
                     if (key != null)
                     {

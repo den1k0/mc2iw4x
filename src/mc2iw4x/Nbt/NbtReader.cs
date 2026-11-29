@@ -96,6 +96,67 @@ namespace Mc2Iw4x.Nbt
             return s.Trim();
         }
 
+        private static BlockState ParseBlockState(Dictionary<string, object> pd)
+        {
+            var bs = new BlockState
+            {
+                Name = pd.ContainsKey("Name") ? pd["Name"].ToString() : "minecraft:air",
+                Layers = 1,
+                Level = 0,
+                Candles = 1,
+                Power = 0,
+                Amount = 1,
+                Half = "bottom",
+                Type = "bottom",
+                Shape = "straight",
+                Facing = "north",
+                Axis = "y",
+                Face = "wall",
+                Hinge = "left",
+                VertDir = "down",
+                Thick = "tip",
+                Part = "foot",
+                WallN = "none",
+                WallS = "none",
+                WallE = "none",
+                WallW = "none"
+            };
+            if (pd.ContainsKey("Properties") && pd["Properties"] is Dictionary<string, object> pr)
+            {
+                string v;
+                Func<string, string> g = k => pr.ContainsKey(k) ? pr[k].ToString() : null;
+                if ((v = g("axis")) != null) bs.Axis = v;
+                if ((v = g("facing")) != null) bs.Facing = v;
+                if ((v = g("half")) != null) bs.Half = v;
+                if ((v = g("type")) != null) bs.Type = v;
+                if ((v = g("shape")) != null) bs.Shape = v;
+                if ((v = g("face")) != null) bs.Face = v;
+                if ((v = g("hinge")) != null) bs.Hinge = v;
+                if ((v = g("part")) != null) bs.Part = v;
+                if ((v = g("vertical_direction")) != null) bs.VertDir = v;
+                if ((v = g("thickness")) != null) bs.Thick = v;
+                if ((v = g("open")) != null) bs.Open = (v == "true");
+                if ((v = g("lit")) != null) bs.Lit = (v == "true");
+                if ((v = g("hanging")) != null) bs.Hanging = (v == "true");
+                if ((v = g("powered")) != null) bs.Powered = (v == "true");
+                if ((v = g("waterlogged")) != null) bs.Waterlogged = (v == "true");
+                if ((v = g("layers")) != null) int.TryParse(v, out bs.Layers);
+                if ((v = g("level")) != null) int.TryParse(v, out bs.Level);
+                if ((v = g("rotation")) != null) int.TryParse(v, out bs.Rotation);
+                if ((v = g("candles")) != null) int.TryParse(v, out bs.Candles);
+                if ((v = g("power")) != null) int.TryParse(v, out bs.Power);
+                if ((v = g("flower_amount")) != null) int.TryParse(v, out bs.Amount);
+                if ((v = g("segment_amount")) != null) int.TryParse(v, out bs.Amount);
+                if ((v = g("up")) != null) bs.FaceUp = (v == "true");
+                if ((v = g("down")) != null) bs.FaceDown = (v == "true");
+                if ((v = g("north")) != null) { bs.FaceN = (v == "true"); bs.WallN = v; }
+                if ((v = g("south")) != null) { bs.FaceS = (v == "true"); bs.WallS = v; }
+                if ((v = g("east")) != null) { bs.FaceE = (v == "true"); bs.WallE = v; }
+                if ((v = g("west")) != null) { bs.FaceW = (v == "true"); bs.WallW = v; }
+            }
+            return bs;
+        }
+
         public static MinecraftWorldVolume LoadPlacements(IList<StructurePlacement> placements, Action<string> log = null)
         {
             if (placements == null || placements.Count == 0)
@@ -156,62 +217,7 @@ namespace Mc2Iw4x.Nbt
 
                 var pal = new List<BlockState>();
                 foreach (var po in (List<object>)root["palette"])
-                {
-                    var pd = (Dictionary<string, object>)po;
-                    var bs = new BlockState
-                    {
-                        Name = (string)pd["Name"],
-                        Layers = 1,
-                        Level = 0,
-                        Candles = 1,
-                        Half = "bottom",
-                        Type = "bottom",
-                        Shape = "straight",
-                        Facing = "north",
-                        Axis = "y",
-                        Face = "wall",
-                        Hinge = "left",
-                        VertDir = "down",
-                        Thick = "tip",
-                        Part = "foot",
-                        WallN = "none",
-                        WallS = "none",
-                        WallE = "none",
-                        WallW = "none"
-                    };
-                    if (pd.ContainsKey("Properties"))
-                    {
-                        var pr = (Dictionary<string, object>)pd["Properties"];
-                        string v;
-                        Func<string, string> g = k => pr.ContainsKey(k) ? pr[k].ToString() : null;
-                        if ((v = g("axis")) != null) bs.Axis = v;
-                        if ((v = g("facing")) != null) bs.Facing = v;
-                        if ((v = g("half")) != null) bs.Half = v;
-                        if ((v = g("type")) != null) bs.Type = v;
-                        if ((v = g("shape")) != null) bs.Shape = v;
-                        if ((v = g("face")) != null) bs.Face = v;
-                        if ((v = g("hinge")) != null) bs.Hinge = v;
-                        if ((v = g("part")) != null) bs.Part = v;
-                        if ((v = g("vertical_direction")) != null) bs.VertDir = v;
-                        if ((v = g("thickness")) != null) bs.Thick = v;
-                        if ((v = g("open")) != null) bs.Open = (v == "true");
-                        if ((v = g("lit")) != null) bs.Lit = (v == "true");
-                        if ((v = g("hanging")) != null) bs.Hanging = (v == "true");
-                        if ((v = g("powered")) != null) bs.Powered = (v == "true");
-                        if ((v = g("waterlogged")) != null) bs.Waterlogged = (v == "true");
-                        if ((v = g("layers")) != null) int.TryParse(v, out bs.Layers);
-                        if ((v = g("level")) != null) int.TryParse(v, out bs.Level);
-                        if ((v = g("rotation")) != null) int.TryParse(v, out bs.Rotation);
-                        if ((v = g("candles")) != null) int.TryParse(v, out bs.Candles);
-                        if ((v = g("up")) != null) bs.FaceUp = (v == "true");
-                        if ((v = g("down")) != null) bs.FaceDown = (v == "true");
-                        if ((v = g("north")) != null) { bs.FaceN = (v == "true"); bs.WallN = v; }
-                        if ((v = g("south")) != null) { bs.FaceS = (v == "true"); bs.WallS = v; }
-                        if ((v = g("east")) != null) { bs.FaceE = (v == "true"); bs.WallE = v; }
-                        if ((v = g("west")) != null) { bs.FaceW = (v == "true"); bs.WallW = v; }
-                    }
-                    pal.Add(bs);
-                }
+                    pal.Add(ParseBlockState((Dictionary<string, object>)po));
 
                 foreach (var bo in (List<object>)root["blocks"])
                 {
@@ -259,6 +265,36 @@ namespace Mc2Iw4x.Nbt
                             }
                             vol.SignDataMap[vol.BlockKey(gx, gy, gz)] = sd;
                         }
+                        if (bnbt.ContainsKey("patterns") || bnbt.ContainsKey("Patterns"))
+                        {
+                            var bdata = new BannerData();
+                            if (bnbt.ContainsKey("patterns") && bnbt["patterns"] is List<object> plist)
+                            {
+                                foreach (var po2 in plist)
+                                {
+                                    if (po2 is Dictionary<string, object> pd2)
+                                    {
+                                        string pat = pd2.ContainsKey("pattern") ? pd2["pattern"].ToString() : null;
+                                        string col = pd2.ContainsKey("color") ? pd2["color"].ToString() : "white";
+                                        if (!string.IsNullOrEmpty(pat)) bdata.Patterns.Add(new BannerPatternLayer { Pattern = pat, Color = col });
+                                    }
+                                }
+                            }
+                            if (bnbt.ContainsKey("Patterns") && bnbt["Patterns"] is List<object> legacyList)
+                            {
+                                foreach (var po2 in legacyList)
+                                {
+                                    if (po2 is Dictionary<string, object> pd2)
+                                    {
+                                        string pat = pd2.ContainsKey("Pattern") ? pd2["Pattern"].ToString() : null;
+                                        string col = pd2.ContainsKey("Color") ? Mc2Iw4x.Textures.BannerRenderer.ColorFromLegacyId(Convert.ToInt32(pd2["Color"])) : "white";
+                                        if (!string.IsNullOrEmpty(pat)) bdata.Patterns.Add(new BannerPatternLayer { Pattern = pat, Color = col });
+                                    }
+                                }
+                            }
+                            if (bdata.Patterns.Count > 0)
+                                vol.BannerDataMap[vol.BlockKey(gx, gy, gz)] = bdata;
+                        }
                     }
                 }
 
@@ -267,20 +303,68 @@ namespace Mc2Iw4x.Nbt
                     foreach (var eo in (List<object>)root["entities"])
                     {
                         var ed = (Dictionary<string, object>)eo;
-                        if (!ed.ContainsKey("nbt")) continue;
+                        if (!ed.ContainsKey("nbt") || !ed.ContainsKey("pos")) continue;
                         var nbt = (Dictionary<string, object>)ed["nbt"];
-                        if (!nbt.ContainsKey("Tags")) continue;
                         var pos = (List<object>)ed["pos"];
                         float ex = ox + (float)Convert.ToDouble(pos[0]);
                         float ey = oy + (float)Convert.ToDouble(pos[1]);
                         float ez = oz + (float)Convert.ToDouble(pos[2]);
-                        foreach (var t in (List<object>)nbt["Tags"])
-                            vol.Markers.Add(new NbtMarker { Mx = ex, My = ey, Mz = ez, Tag = t.ToString() });
+
+                        if (nbt.ContainsKey("Tags") && nbt["Tags"] is List<object> tagList)
+                        {
+                            foreach (var t in tagList)
+                                vol.Markers.Add(new NbtMarker { Mx = ex, My = ey, Mz = ez, Tag = t.ToString() });
+                        }
+
+                        if (nbt.ContainsKey("id") && nbt["id"].ToString() == "minecraft:block_display" &&
+                            nbt.ContainsKey("block_state") && nbt["block_state"] is Dictionary<string, object> bsDict)
+                        {
+                            var bde = new BlockDisplayEntity
+                            {
+                                X = ex, Y = ey, Z = ez,
+                                State = ParseBlockState(bsDict)
+                            };
+                            if (nbt.ContainsKey("Rotation") && nbt["Rotation"] is List<object> rotList && rotList.Count >= 2)
+                            {
+                                bde.Yaw = (float)Convert.ToDouble(rotList[0]);
+                                bde.Pitch = (float)Convert.ToDouble(rotList[1]);
+                            }
+                            if (nbt.ContainsKey("transformation"))
+                            {
+                                var tfObj = nbt["transformation"];
+                                if (tfObj is Dictionary<string, object> tfDict)
+                                {
+                                    if (tfDict.ContainsKey("translation") && tfDict["translation"] is List<object> tl && tl.Count >= 3)
+                                    {
+                                        bde.Tx = (float)Convert.ToDouble(tl[0]);
+                                        bde.Ty = (float)Convert.ToDouble(tl[1]);
+                                        bde.Tz = (float)Convert.ToDouble(tl[2]);
+                                    }
+                                    if (tfDict.ContainsKey("scale") && tfDict["scale"] is List<object> sl && sl.Count >= 3)
+                                    {
+                                        bde.Sx = (float)Convert.ToDouble(sl[0]);
+                                        bde.Sy = (float)Convert.ToDouble(sl[1]);
+                                        bde.Sz = (float)Convert.ToDouble(sl[2]);
+                                    }
+                                    if (tfDict.ContainsKey("left_rotation") && tfDict["left_rotation"] is List<object> lr && lr.Count >= 4)
+                                        bde.LeftRot = new[] { (float)Convert.ToDouble(lr[0]), (float)Convert.ToDouble(lr[1]), (float)Convert.ToDouble(lr[2]), (float)Convert.ToDouble(lr[3]) };
+                                    if (tfDict.ContainsKey("right_rotation") && tfDict["right_rotation"] is List<object> rr && rr.Count >= 4)
+                                        bde.RightRot = new[] { (float)Convert.ToDouble(rr[0]), (float)Convert.ToDouble(rr[1]), (float)Convert.ToDouble(rr[2]), (float)Convert.ToDouble(rr[3]) };
+                                }
+                                else if (tfObj is List<object> matList && matList.Count >= 16)
+                                {
+                                    bde.Matrix16 = new float[16];
+                                    for (int mi = 0; mi < 16; mi++) bde.Matrix16[mi] = (float)Convert.ToDouble(matList[mi]);
+                                }
+                            }
+                            if (!string.IsNullOrEmpty(bde.State.Name) && bde.State.Name != "minecraft:air")
+                                vol.BlockDisplays.Add(bde);
+                        }
                     }
                 }
             }
 
-            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.Markers.Count} markers)");
+            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.Markers.Count} markers)");
             return vol;
         }
     }

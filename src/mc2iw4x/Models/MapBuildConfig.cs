@@ -32,7 +32,26 @@ namespace Mc2Iw4x.Models
         // Visual & atmosphere presets
         public string BiomePreset { get; set; } = "Snowy Taiga"; // Snowy Taiga, Plains, Forest, Desert, Jungle
         public string WeatherPreset { get; set; } = "Snow (Derail)"; // Snow (Derail), Rain (Underpass), Overcast Fog, Clear Day, Indoor / Dungeon, None (No FX/Fog)
+        public string SkyPreset { get; set; } = "Auto (From Weather)";
         public string SkyImage { get; set; } = "sky_sp_cliffhanger_ft";
+
+        public static readonly (string Label, string Image)[] SkyPresets = {
+            ("Auto (From Weather)", null),
+            ("Clear Blue Day (Bailout)", "sky_mp_bailout_ft"),
+            ("Overcast / Snow (Cliffhanger)", "sky_sp_cliffhanger_ft"),
+            ("Stormy Dark (Gulag)", "sky_sp_gulag_ft"),
+            ("Night / Storm (Cargoship)", "sky_mp_cargoship_sh_ft"),
+            ("Sunset / Golden (Boneyard)", "sky_mp_boneyard_ft"),
+            ("Suburban Evening (Arcadia)", "sky_sp_arcadia_ft"),
+            ("Urban Dusk (Big City)", "sky_bigcity_ft"),
+            ("Cloudy Rural (Wasteland)", "sky_mp_brecourt_ft"),
+            ("Gloomy Fog (Vacant)", "sky_mp_vacant_ft"),
+            ("Industrial Haze (Quarry)", "sky_mp_quarry_ft"),
+            ("Desert Noon (Karachi)", "sky_mp_checkpoint_ft"),
+            ("Desert Canyon (Afghan Chase)", "sky_sp_af_chase_ft"),
+            ("Sunny Coastal (Trailer Park)", "sky_mp_trailerpark_ft"),
+            ("Cold Steel (Salvage)", "sky_mp_compact_ft")
+        };
         public string AmbientSound { get; set; } = "ambient_mp_snow";
         public bool EnableSnowFx { get; set; } = true;
         public bool EnableRainFx { get; set; } = false;
@@ -154,6 +173,28 @@ namespace Mc2Iw4x.Models
                     EnableFog = false;
                     break;
             }
+            ApplySkyPreset(SkyPreset);
+        }
+
+        public void ApplySkyPreset(string preset)
+        {
+            if (string.IsNullOrWhiteSpace(preset) || preset == "Auto (From Weather)")
+            {
+                SkyPreset = "Auto (From Weather)";
+                return;
+            }
+            SkyPreset = preset;
+            foreach (var sp in SkyPresets)
+            {
+                if (sp.Image != null && (sp.Label.Equals(preset, StringComparison.OrdinalIgnoreCase) || sp.Image.Equals(preset, StringComparison.OrdinalIgnoreCase)))
+                {
+                    SkyPreset = sp.Label;
+                    SkyImage = sp.Image;
+                    return;
+                }
+            }
+            // Allow custom raw IW4x skybox image name (e.g. sky_mp_paris_ft)
+            SkyImage = preset.Trim();
         }
 
         public static string DetectLatestMinecraftJar()
