@@ -79,15 +79,15 @@ namespace Mc2Iw4x.Iw4x
                 }
             };
 
-            // 1. Copy falling snow or rain FX shaders/assets from stock zone dumps if enabled
+            // 1. Copy GPU-outdoor-culled falling snow or rain FX shaders/assets from stock zone dumps if enabled
             if (cfg.EnableSnowFx)
             {
-                copyFxTree(subbaseDump, new[] { "snow/snow_light_mp_subbase", "snow/snow_wind" });
-                copyFxTree(derailDump, new[] { "snow/snow_spiral_runner", "snow/snow_spray_detail_oriented_large_runner" });
+                // Use ONLY outdoor-culled snow_light_mp_subbase (cloud_snowflake01_sort_outdoor) so snow NEVER clips indoors!
+                copyFxTree(subbaseDump, new[] { "snow/snow_light_mp_subbase" });
             }
             if (cfg.EnableRainFx)
             {
-                copyFxTree(underpassDump, new[] { "weather/rain_mp_underpass", "weather/rain_noise_splashes", "weather/rain_splash_lite_128x128" });
+                copyFxTree(underpassDump, new[] { "weather/rain_mp_underpass", "weather/rain_splash_lite_128x128" });
             }
 
             // Copy world shaders/techsets from template zone dump
@@ -106,7 +106,7 @@ namespace Mc2Iw4x.Iw4x
                 cat.IwiFiles[cat.SpecGlossName + ".iwi"] = IwiWriter.BuildIwiRGBA(16, 16, glossy, false);
             }
             cat.IwiFiles["compass_map_" + mapName + ".iwi"] = IwiWriter.BuildIwiRGBA(512, 512, MinimapRenderer.Render(512, vol, cat, false), true);
-            cat.IwiFiles["loadscreen_" + mapName + ".iwi"] = IwiWriter.BuildIwiRGBA(512, 512, MinimapRenderer.Render(512, vol, cat, true), true);
+            cat.IwiFiles["loadscreen_" + mapName + ".iwi"] = IwiWriter.BuildIwiRGBA(512, 512, MapPreviewRenderer.Render(512, vol, cat, cfg), true);
 
             foreach (var kv in cat.IwiFiles)
                 File.WriteAllBytes(Path.Combine(modSrc, "images", kv.Key), kv.Value);
@@ -120,44 +120,81 @@ namespace Mc2Iw4x.Iw4x
                     using (var s = e.Open()) s.Write(kv.Value, 0, kv.Value.Length);
                 }
 
-            // Write lightmaps, reflection probes, and authentic 128x128 $outdoor roof heightmap
-            // (0 = open sky so GPU falling snow/rain render cleanly outdoors; roof Z = clips snow/rain indoors!)
+            // Write lightmaps, reflection probes, and authentic 256x256 $outdoor roof heightmap
+            // Disassembled particle_cloud_outdoor.hlsl: alpha = (particle_zNorm >= sample($outdoor, u, v)) ? a : 0.
+            // Scans through multi-block-thick roofs, detects ANY indoor air cavity underneath, adds +1 block ceiling
+            // margin + 1-block eave dilation so tall rain/snow streaks NEVER clip inside buildings!
             {
-                const int odSize = 128;
+                int wxV = vol.WX, wyV = vol.WY, wzV = vol.WZ;
+                var rawRoof = new int[wxV, wzV];
+                Func<string, bool> isInteriorSpace = bn =>
+                    MaterialCatalog.IsAirLike(bn) || MaterialCatalog.IsTorchOrSmall(bn) ||
+                    MaterialCatalog.IsCarpet(bn) || MaterialCatalog.IsCrossPlant(bn) ||
+                    MaterialCatalog.IsDoor(bn) || MaterialCatalog.IsSignOrBanner(bn) ||
+                    MaterialCatalog.IsRail(bn) || bn == "minecraft:ladder";
+
+                for (int mx = 0; mx < wxV; mx++)
+                    for (int mz = 0; mz < wzV; mz++)
+                    {
+                        rawRoof[mx, mz] = -1;
+                        int topRoof = -1;
+                        for (int my = wyV - 1; my >= 2; my--)
+                        {
+                            string bn = vol.Blocks[mx, my, mz].Name;
+                            if (isInteriorSpace(bn) || bn == "minecraft:barrier" || bn.EndsWith("_leaves")) continue;
+                            topRoof = my;
+                            break;
+                        }
+                        if (topRoof < 3) continue;
+                        // Check if there is an interior playable cavity (>= 2 consecutive open blocks) anywhere beneath topRoof
+                        int openRun = 0;
+                        bool hasRoomBelow = false;
+                        for (int my = topRoof - 1; my >= 1; my--)
+                        {
+                            if (isInteriorSpace(vol.Blocks[mx, my, mz].Name))
+                            {
+                                openRun++;
+                                if (openRun >= 2) { hasRoomBelow = true; break; }
+                            }
+                            else openRun = 0;
+                        }
+                        if (hasRoomBelow) rawRoof[mx, mz] = topRoof + 1;
+                    }
+
+                // 1-block horizontal dilation so diagonal rain/snow streaks don't clip through walls/eaves
+                var dilRoof = new int[wxV, wzV];
+                for (int mx = 0; mx < wxV; mx++)
+                    for (int mz = 0; mz < wzV; mz++)
+                    {
+                        int best = rawRoof[mx, mz];
+                        for (int dx = -1; dx <= 1; dx++)
+                            for (int dz = -1; dz <= 1; dz++)
+                            {
+                                int nx = mx + dx, nz = mz + dz;
+                                if (nx >= 0 && nx < wxV && nz >= 0 && nz < wzV && rawRoof[nx, nz] > best)
+                                    best = rawRoof[nx, nz];
+                            }
+                        dilRoof[mx, mz] = best;
+                    }
+
+                const int odSize = 256;
                 byte[] outdoor = new byte[odSize * odSize];
                 float zLo = mesh.BzMin - 64f, zHi = mesh.BzMax + 256f, zSpan = Math.Max(1f, zHi - zLo);
                 for (int py = 0; py < odSize; py++)
                 {
                     float v = (py + 0.5f) / odSize;
-                    int mz = Math.Max(0, Math.Min(vol.WZ - 1, vol.WZ - 1 - (int)Math.Floor(v * vol.WZ)));
+                    int mz = Math.Max(0, Math.Min(wzV - 1, wzV - 1 - (int)Math.Floor(v * wzV)));
                     for (int px = 0; px < odSize; px++)
                     {
                         float u = (px + 0.5f) / odSize;
-                        int mx = (int)Math.Floor(u * vol.WX);
-                        if (cfg.MirrorX) mx = vol.WX - 1 - mx;
-                        mx = Math.Max(0, Math.Min(vol.WX - 1, mx));
+                        int mx = (int)Math.Floor(u * wxV);
+                        if (cfg.MirrorX) mx = wxV - 1 - mx;
+                        mx = Math.Max(0, Math.Min(wxV - 1, mx));
 
-                        // Detect highest roof block that actually covers an enclosed interior space below it
-                        int roofY = -1;
-                        for (int my = vol.WY - 1; my >= 2; my--)
+                        int ry = dilRoof[mx, mz];
+                        if (ry >= 0)
                         {
-                            string bn = vol.Blocks[mx, my, mz].Name;
-                            if (MaterialCatalog.IsAirLike(bn) || bn == "minecraft:barrier" || bn.EndsWith("_leaves")) continue;
-                            // Check if there are >= 2 air-like blocks below this block (i.e. a ceiling/roof, not outdoor ground)
-                            if (MaterialCatalog.IsAirLike(vol.Blocks[mx, my - 1, mz].Name) && MaterialCatalog.IsAirLike(vol.Blocks[mx, my - 2, mz].Name))
-                            {
-                                roofY = my;
-                                break;
-                            }
-                            else
-                            {
-                                // Solid terrain column all the way down -> open outdoor ground!
-                                break;
-                            }
-                        }
-                        if (roofY >= 0)
-                        {
-                            float zNorm = (mesher.MyToWz(roofY) - zLo) / zSpan;
+                            float zNorm = (mesher.MyToWz(ry) - zLo) / zSpan;
                             outdoor[py * odSize + px] = (byte)Math.Max(1, Math.Min(254, (int)Math.Round(zNorm * 255f)));
                         }
                         else
@@ -993,7 +1030,6 @@ namespace Mc2Iw4x.Iw4x
                         if (cfg.EnableSnowFx)
                         {
                             weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_light\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ));
-                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_wind\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ - 60));
                         }
                         if (cfg.EnableRainFx)
                         {
@@ -1001,35 +1037,35 @@ namespace Mc2Iw4x.Iw4x
                         }
                     }
 
-                // Ground-level accents (snow spirals / rain splashes) on open outdoor terrain
-                int step = Math.Max(16, Math.Max(vol.WX, vol.WZ) / 5);
-                for (int gx = step / 2; gx < vol.WX - 4; gx += step)
-                    for (int gz = step / 2; gz < vol.WZ - 4; gz += step)
-                    {
-                        int topY = 0;
-                        bool hasRoof = false;
-                        for (int gy = vol.WY - 1; gy >= 2; gy--)
+                // Ground-level rain splashes ONLY on strictly open-sky outdoor terrain (skipping any multi-block roof!)
+                if (cfg.EnableRainFx)
+                {
+                    int step = Math.Max(16, Math.Max(vol.WX, vol.WZ) / 5);
+                    for (int gx = step / 2; gx < vol.WX - 4; gx += step)
+                        for (int gz = step / 2; gz < vol.WZ - 4; gz += step)
                         {
-                            string bn = vol.Blocks[gx, gy, gz].Name;
-                            if (MaterialCatalog.IsAirLike(bn) || bn == "minecraft:barrier") continue;
-                            if (MaterialCatalog.IsAirLike(vol.Blocks[gx, gy - 1, gz].Name) && MaterialCatalog.IsAirLike(vol.Blocks[gx, gy - 2, gz].Name))
-                                hasRoof = true;
-                            topY = gy;
-                            break;
-                        }
-                        if (hasRoof || topY <= 0) continue;
-                        int wx2 = (int)Math.Round(mesher.MxToWx(gx + 0.5f));
-                        int wy2 = (int)Math.Round(mesher.MzToWy(gz + 0.5f));
-                        int wz2 = (int)Math.Round(mesher.MyToWz(topY + 1));
-                        if (cfg.EnableSnowFx)
-                        {
-                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_spiral\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", wx2, wy2, wz2 + 12));
-                        }
-                        if (cfg.EnableRainFx)
-                        {
+                            int topY = -1;
+                            for (int gy = vol.WY - 1; gy >= 2; gy--)
+                            {
+                                string bn = vol.Blocks[gx, gy, gz].Name;
+                                if (MaterialCatalog.IsAirLike(bn) || bn == "minecraft:barrier") continue;
+                                topY = gy;
+                                break;
+                            }
+                            if (topY < 2) continue;
+                            int openBelow = 0; bool hasRoof = false;
+                            for (int gy = topY - 1; gy >= 1; gy--)
+                            {
+                                if (MaterialCatalog.IsAirLike(vol.Blocks[gx, gy, gz].Name)) { if (++openBelow >= 2) { hasRoof = true; break; } }
+                                else openBelow = 0;
+                            }
+                            if (hasRoof) continue;
+                            int wx2 = (int)Math.Round(mesher.MxToWx(gx + 0.5f));
+                            int wy2 = (int)Math.Round(mesher.MzToWy(gz + 0.5f));
+                            int wz2 = (int)Math.Round(mesher.MyToWz(topY + 1));
                             weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"rain_splash\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", wx2, wy2, wz2 + 2));
                         }
-                    }
+                }
             }
 
             string ambientLine = !string.IsNullOrWhiteSpace(cfg.AmbientSound) ? $"    ambientPlay(\"{cfg.AmbientSound}\");\n" : "";
@@ -1156,7 +1192,7 @@ namespace Mc2Iw4x.Iw4x
 {lavaFunc}";
             string fxGsc;
             if (cfg.EnableSnowFx)
-                fxGsc = "main()\n{\n    level._effect[\"snow_light\"]  = loadfx(\"snow/snow_light_mp_subbase\");\n    level._effect[\"snow_wind\"]   = loadfx(\"snow/snow_wind\");\n    level._effect[\"snow_spiral\"] = loadfx(\"snow/snow_spiral_runner\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
+                fxGsc = "main()\n{\n    level._effect[\"snow_light\"] = loadfx(\"snow/snow_light_mp_subbase\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
             else if (cfg.EnableRainFx)
                 fxGsc = "main()\n{\n    level._effect[\"rain_fall\"]   = loadfx(\"weather/rain_mp_underpass\");\n    level._effect[\"rain_splash\"] = loadfx(\"weather/rain_splash_lite_128x128\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
             else
@@ -1189,8 +1225,6 @@ namespace Mc2Iw4x.Iw4x
             if (cfg.EnableSnowFx)
             {
                 csv.AppendLine("fx,snow/snow_light_mp_subbase");
-                csv.AppendLine("fx,snow/snow_wind");
-                csv.AppendLine("fx,snow/snow_spiral_runner");
             }
             if (cfg.EnableRainFx)
             {

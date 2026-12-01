@@ -397,30 +397,33 @@ namespace Mc2Iw4x.Geometry
                             continue;
                         }
 
-                        // Water & Lava fluids (proper falling level>=8 full height, seamless step-walls between different levels, bottom face over air!)
+                        // Water & Lava fluids (proper falling level>=8 full height, seamless step-walls, waterlogged-aware!)
                         if (n == "minecraft:water" || n == "minecraft:lava")
                         {
                             int mW = _cat.GetFaceMat(bs, 0, false);
+                            bool isWater = (n == "minecraft:water");
+                            Func<BlockState, bool> isSameFluid = fb => fb.Name == n || (isWater && fb.Waterlogged);
                             Func<int, int, int, float> fluidHeightAt = (fx, fy, fz) =>
                             {
                                 if (fx < 0 || fx >= WX || fy < 0 || fy >= WY || fz < 0 || fz >= WZ) return 0f;
                                 var fb = world[fx, fy, fz];
-                                if (fb.Name != n) return -1f;
-                                if ((fy + 1 < WY && world[fx, fy + 1, fz].Name == n) || (fb.Level & 8) != 0) return _s;
+                                if (!isSameFluid(fb)) return -1f;
+                                if ((fy + 1 < WY && isSameFluid(world[fx, fy + 1, fz])) || (fb.Name == n && (fb.Level & 8) != 0)) return _s;
+                                if (fb.Name != n) return _s * (8.0f / 9.0f); // waterlogged block
                                 return _s * Math.Max(0.14f, (8.0f - (fb.Level & 7)) / 9.0f);
                             };
-                            bool fluidAbove = (y + 1 < WY && world[x, y + 1, z].Name == n);
+                            bool fluidAbove = (y + 1 < WY && isSameFluid(world[x, y + 1, z]));
                             float wh = fluidHeightAt(x, y, z);
                             if (!fluidAbove)
                                 EmitQuad(mW, new Vec3(x0, y0, z0 + wh), new Vec3(x1, y0, z0 + wh), new Vec3(x1, y1, z0 + wh), new Vec3(x0, y1, z0 + wh), new Vec3(0, 0, 1));
-                            if (y > 0 && world[x, y - 1, z].Name != n && !MaterialCatalog.IsFullOpaqueCube(world[x, y - 1, z]))
+                            if (y > 0 && !isSameFluid(world[x, y - 1, z]) && !MaterialCatalog.IsFullOpaqueCube(world[x, y - 1, z]))
                                 EmitQuad(mW, new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), new Vec3(0, 0, -1));
                             Action<int, int, int, Vec3, Vec3, Vec3> emitFluidSide = (nx, ny, nz, p0, p1, norm) =>
                             {
                                 if (nx < 0 || nx >= WX || ny < 0 || ny >= WY || nz < 0 || nz >= WZ) return;
                                 var nb = world[nx, ny, nz];
                                 if (MaterialCatalog.IsFullOpaqueCube(nb)) return;
-                                float nbH = (nb.Name == n) ? fluidHeightAt(nx, ny, nz) : 0f;
+                                float nbH = isSameFluid(nb) ? fluidHeightAt(nx, ny, nz) : 0f;
                                 if (nbH >= wh - 0.05f) return;
                                 float zb = z0 + nbH, zt = z0 + wh;
                                 EmitQuad(mW, new Vec3(p0.X, p0.Y, zb), new Vec3(p1.X, p1.Y, zb), new Vec3(p1.X, p1.Y, zt), new Vec3(p0.X, p0.Y, zt), norm);
@@ -1151,41 +1154,67 @@ namespace Mc2Iw4x.Geometry
                             }
                             else if (n == "minecraft:tripwire_hook")
                             {
-                                // Exact tripwire_hook.json: oak_planks base plate + angled wood arm + 3D hollow iron ring!
-                                int mWood = _cat.RegisterMinecraftMat("oak_planks", "oak_planks", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                                // Exact tripwire_hook.json geometry & rotations transformed cleanly from MC [0..16] local space!
+                                int mWood = _cat.RegisterSubRectMat("tw_wood_base", "oak_planks", 6, 7, 4, 8, 21);
+                                int mArm  = _cat.RegisterSubRectMat("tw_wood_arm",  "oak_planks", 7, 9, 2, 5, 21);
                                 int mIron = _cat.RegisterSubRectMat("tw_hook_iron", "tripwire_hook", 5, 3, 6, 2, 13);
-                                Vec3 wBase, dirOut, rgtA;
-                                if (bs.Facing == "east")
+                                // Local MC model is facing=north: wall at z=16, pointing toward -z (0), +x=east, +y=up.
+                                // Map local (lx, ly, lz) in [0..16] to IW4x world coords for each facing!
+                                Func<float, float, float, Vec3> toWorld = (lx, ly, lz) =>
                                 {
-                                    EmitBoxExactUV(mWood, new Vec3(x0, ym - 2*px, z0 + 1*px), new Vec3(x0 + 2*px, ym + 2*px, z0 + 9*px), 6f/16f, 7f/16f, 10f/16f, 15f/16f, 6f/16f, 0, 10f/16f, 2f/16f, 6f/16f, 14f/16f, 10f/16f, 1);
-                                    wBase = new Vec3(x0 + 2*px, ym, z0 + 6*px); dirOut = new Vec3(1, 0, 0); rgtA = new Vec3(0, 1, 0);
-                                }
-                                else if (bs.Facing == "west")
+                                    float ax = lx, az = lz;
+                                    if (bs.Facing == "east")       { ax = 16f - lz; az = lx; }        // y=90 CW
+                                    else if (bs.Facing == "south") { ax = 16f - lx; az = 16f - lz; }  // y=180
+                                    else if (bs.Facing == "west")  { ax = lz;       az = 16f - lx; }  // y=270 CW
+                                    return new Vec3(x0 + ax * px, y1 - az * px, z0 + ly * px);
+                                };
+                                Action<float, float, float, float, float, float, float, float, float, float, int> emitRotBox =
+                                    (bx0, by0, bz0, bx1, by1, bz1, ox, oy, oz, degX, mat) =>
                                 {
-                                    EmitBoxExactUV(mWood, new Vec3(x1 - 2*px, ym - 2*px, z0 + 1*px), new Vec3(x1, ym + 2*px, z0 + 9*px), 6f/16f, 7f/16f, 10f/16f, 15f/16f, 6f/16f, 0, 10f/16f, 2f/16f, 6f/16f, 14f/16f, 10f/16f, 1);
-                                    wBase = new Vec3(x1 - 2*px, ym, z0 + 6*px); dirOut = new Vec3(-1, 0, 0); rgtA = new Vec3(0, -1, 0);
-                                }
-                                else if (bs.Facing == "north")
-                                {
-                                    EmitBoxExactUV(mWood, new Vec3(xm - 2*px, y0, z0 + 1*px), new Vec3(xm + 2*px, y0 + 2*px, z0 + 9*px), 6f/16f, 7f/16f, 10f/16f, 15f/16f, 6f/16f, 0, 10f/16f, 2f/16f, 6f/16f, 14f/16f, 10f/16f, 1);
-                                    wBase = new Vec3(xm, y0 + 2*px, z0 + 6*px); dirOut = new Vec3(0, 1, 0); rgtA = new Vec3(-1, 0, 0);
-                                }
-                                else
-                                {
-                                    EmitBoxExactUV(mWood, new Vec3(xm - 2*px, y1 - 2*px, z0 + 1*px), new Vec3(xm + 2*px, y1, z0 + 9*px), 6f/16f, 7f/16f, 10f/16f, 15f/16f, 6f/16f, 0, 10f/16f, 2f/16f, 6f/16f, 14f/16f, 10f/16f, 1);
-                                    wBase = new Vec3(xm, y1 - 2*px, z0 + 6*px); dirOut = new Vec3(0, -1, 0); rgtA = new Vec3(1, 0, 0);
-                                }
-                                Vec3 armDir = (dirOut + new Vec3(0, 0, 1.0f)).Normalized();
-                                EmitOrientedStickUV(mWood, wBase, armDir, 4.0f*px, 0.7f*px, 0.7f*px, 7f/16f, 9f/16f, 9f/16f, 14f/16f, 7f/16f, 9f/16f, 9f/16f, 11f/16f, 7f/16f, 9f/16f, 9f/16f, 11f/16f);
-                                // 3D hollow iron ring mounted at the arm tip (angled -45 deg perpendicular to the wood arm)
-                                Vec3 tip = wBase + armDir * (3.7f * px);
-                                Vec3 ringFwd = (dirOut + new Vec3(0, 0, -1.0f)).Normalized();
-                                float rOut = 1.8f * px, rBar = 0.5f * px, rTh = 0.4f * px;
-                                // 4 iron sides of the hollow ring: front, back, left, right
-                                EmitOrientedStickUV(mIron, tip - rgtA * rOut + ringFwd * (rOut - rBar), rgtA, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
-                                EmitOrientedStickUV(mIron, tip - rgtA * rOut - ringFwd * (rOut - rBar), rgtA, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
-                                EmitOrientedStickUV(mIron, tip - rgtA * (rOut - rBar) - ringFwd * rOut, ringFwd, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
-                                EmitOrientedStickUV(mIron, tip + rgtA * (rOut - rBar) - ringFwd * rOut, ringFwd, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
+                                    float rad = degX * (float)Math.PI / 180f;
+                                    float cs = (float)Math.Cos(rad), sn = (float)Math.Sin(rad);
+                                    Func<float, float, float, Vec3> pt = (px2, py2, pz2) =>
+                                    {
+                                        float dy = py2 - oy, dz = pz2 - oz;
+                                        float ry = oy + dy * cs - dz * sn;
+                                        float rz = oz + dy * sn + dz * cs;
+                                        return toWorld(px2, ry, rz);
+                                    };
+                                    var c = new Vec3[2, 2, 2];
+                                    Vec3 ctr = new Vec3(0, 0, 0);
+                                    float[] xs = { bx0, bx1 }, ys = { by0, by1 }, zs = { bz0, bz1 };
+                                    for (int ix = 0; ix < 2; ix++)
+                                        for (int iy = 0; iy < 2; iy++)
+                                            for (int iz = 0; iz < 2; iz++)
+                                            {
+                                                c[ix, iy, iz] = pt(xs[ix], ys[iy], zs[iz]);
+                                                ctr = ctr + c[ix, iy, iz] * 0.125f;
+                                            }
+                                    Action<Vec3, Vec3, Vec3, Vec3> fQ = (a, b, cc, d) =>
+                                    {
+                                        Vec3 fc = (a + b + cc + d) * 0.25f;
+                                        Vec3 nr = Vec3.Cross(b - a, d - a);
+                                        bool fl = Vec3.Dot(nr, fc - ctr) < 0f;
+                                        Vec3 qa = fl ? b : a, qb = fl ? a : b, qc = fl ? d : cc, qd = fl ? cc : d;
+                                        Vec3 qn = (fl ? (nr * -1f) : nr).Normalized();
+                                        EmitQuadExactUV(mat, qa, qb, qc, qd, 0, 1, 1, 1, 1, 0, 0, 0, qn);
+                                    };
+                                    fQ(c[0, 1, 1], c[1, 1, 1], c[1, 1, 0], c[0, 1, 0]);
+                                    fQ(c[0, 0, 0], c[1, 0, 0], c[1, 0, 1], c[0, 0, 1]);
+                                    fQ(c[1, 0, 1], c[1, 0, 0], c[1, 1, 0], c[1, 1, 1]);
+                                    fQ(c[0, 0, 0], c[0, 0, 1], c[0, 1, 1], c[0, 1, 0]);
+                                    fQ(c[1, 0, 0], c[0, 0, 0], c[0, 1, 0], c[1, 1, 0]);
+                                    fQ(c[0, 0, 1], c[1, 0, 1], c[1, 1, 1], c[0, 1, 1]);
+                                };
+                                // 1. Base wood mount [6..10, 1..9, 14..16]
+                                emitRotBox(6f, 1f, 14f, 10f, 9f, 16f, 8f, 6f, 14f, 0f, mWood);
+                                // 2. Angled wood lever handle [7.4..8.8, 5.2..6.8, 10..14] rotated +45 around (8,6,14)
+                                emitRotBox(7.4f, 5.2f, 10f, 8.8f, 6.8f, 14f, 8f, 6f, 14f, 45f, mArm);
+                                // 3. Hollow 3D iron ring [6.2..9.8, 3.8..4.6, 7.9..11.5] with hole [7.4..8.6, 9.1..10.3], rotated -45 around (8,6,5.2)
+                                emitRotBox(6.2f, 3.8f, 7.9f,  9.8f, 4.6f, 9.1f,  8f, 6f, 5.2f, -45f, mIron); // front bar
+                                emitRotBox(6.2f, 3.8f, 10.3f, 9.8f, 4.6f, 11.5f, 8f, 6f, 5.2f, -45f, mIron); // back bar
+                                emitRotBox(6.2f, 3.8f, 9.1f,  7.4f, 4.6f, 10.3f, 8f, 6f, 5.2f, -45f, mIron); // left bar
+                                emitRotBox(8.6f, 3.8f, 9.1f,  9.8f, 4.6f, 10.3f, 8f, 6f, 5.2f, -45f, mIron); // right bar
                             }
                             else if (n.EndsWith("_pressure_plate"))
                             {
@@ -1946,23 +1975,34 @@ namespace Mc2Iw4x.Geometry
 
                     if (bdn == "minecraft:piston_head")
                     {
-                        int mFace = _cat.GetFaceMat(bd.State, 0, false), mWood = _cat.GetFaceMat(bd.State, 2, false);
-                        int[] fAllWood = { mWood, mWood, mWood, mWood, mWood, mWood };
+                        int mFace = _cat.GetFaceMat(bd.State, 0, false);
+                        int mBack = _cat.RegisterMinecraftMat("piston_top", "piston_top", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                        int mRim  = _cat.RegisterSubRectMat("piston_head_rim", "piston_side", 0, 0, 16, 4, 21);
+                        int[] fAllRim = { mRim, mRim, mRim, mRim, mRim, mRim };
                         string fc = string.IsNullOrEmpty(bd.State.Facing) ? "up" : bd.State.Facing;
+                        Vec3 hOrient = (fc == "up") ? dirY : (fc == "down" ? dirY * -1f : (fc == "east" ? dirX : (fc == "west" ? dirX * -1f : (fc == "north" ? dirZ * -1f : dirZ))));
                         float pth = 0.25f, r0 = 0.375f, r1 = 0.625f;
-                        int[] fPlate = { mWood, mWood, mWood, mWood, mWood, mWood };
-                        if (fc == "up")         { fPlate[0] = mFace; emitLocalBox(0, 1 - pth, 0, 1, 1, 1, fPlate, new Vec3(0, 0, 0)); emitLocalBox(r0, 0, r0, r1, 1 - pth, r1, fAllWood, new Vec3(0, 0, 0)); }
-                        else if (fc == "down")  { fPlate[1] = mFace; emitLocalBox(0, 0, 0, 1, pth, 1, fPlate, new Vec3(0, 0, 0)); emitLocalBox(r0, pth, r0, r1, 1, r1, fAllWood, new Vec3(0, 0, 0)); }
-                        else if (fc == "east")  { fPlate[2] = mFace; emitLocalBox(1 - pth, 0, 0, 1, 1, 1, fPlate, new Vec3(0, 0, 0)); emitLocalBox(0, r0, r0, 1 - pth, r1, r1, fAllWood, new Vec3(0, 0, 0)); }
-                        else if (fc == "west")  { fPlate[3] = mFace; emitLocalBox(0, 0, 0, pth, 1, 1, fPlate, new Vec3(0, 0, 0)); emitLocalBox(pth, r0, r0, 1, r1, r1, fAllWood, new Vec3(0, 0, 0)); }
-                        else if (fc == "north") { fPlate[4] = mFace; emitLocalBox(0, 0, 0, 1, 1, pth, fPlate, new Vec3(0, 0, 0)); emitLocalBox(r0, r0, pth, r1, r1, 1, fAllWood, new Vec3(0, 0, 0)); }
-                        else                    { fPlate[5] = mFace; emitLocalBox(0, 0, 1 - pth, 1, 1, 1, fPlate, new Vec3(0, 0, 0)); emitLocalBox(r0, r0, 0, r1, r1, 1 - pth, fAllWood, new Vec3(0, 0, 0)); }
+                        int[] fPlate = { mRim, mRim, mRim, mRim, mRim, mRim };
+                        // Exact template_piston_head.json: 4px wooden head plate + 16px shaft extending 4px (-0.25) into piston_inner!
+                        if (fc == "up")         { fPlate[0] = mFace; fPlate[1] = mBack; emitLocalBox(0, 1 - pth, 0, 1, 1, 1, fPlate, hOrient); emitLocalBox(r0, -0.25f, r0, r1, 1 - pth, r1, fAllRim, hOrient); }
+                        else if (fc == "down")  { fPlate[1] = mFace; fPlate[0] = mBack; emitLocalBox(0, 0, 0, 1, pth, 1, fPlate, hOrient);     emitLocalBox(r0, pth, r0, r1, 1.25f, r1, fAllRim, hOrient); }
+                        else if (fc == "east")  { fPlate[2] = mFace; fPlate[3] = mBack; emitLocalBox(1 - pth, 0, 0, 1, 1, 1, fPlate, hOrient); emitLocalBox(-0.25f, r0, r0, 1 - pth, r1, r1, fAllRim, hOrient); }
+                        else if (fc == "west")  { fPlate[3] = mFace; fPlate[2] = mBack; emitLocalBox(0, 0, 0, pth, 1, 1, fPlate, hOrient);     emitLocalBox(pth, r0, r0, 1.25f, r1, r1, fAllRim, hOrient); }
+                        else if (fc == "north") { fPlate[4] = mFace; fPlate[5] = mBack; emitLocalBox(0, 0, 0, 1, 1, pth, fPlate, hOrient);     emitLocalBox(r0, r0, pth, r1, r1, 1.25f, fAllRim, hOrient); }
+                        else                    { fPlate[5] = mFace; fPlate[4] = mBack; emitLocalBox(0, 0, 1 - pth, 1, 1, 1, fPlate, hOrient); emitLocalBox(r0, r0, -0.25f, r1, r1, 1 - pth, fAllRim, hOrient); }
                     }
                     else if ((bdn == "minecraft:piston" || bdn == "minecraft:sticky_piston") && bd.State.Extended)
                     {
+                        // Extended piston body uses ONLY the 12px stone base of piston_side (rows 4..16, no wooden collar!)
+                        int mExtSide = _cat.RegisterSubRectMat("piston_ext_side", "piston_side", 0, 4, 16, 12, 17);
                         int[] fm = new int[6];
-                        for (int fi = 0; fi < 6; fi++) fm[fi] = _cat.GetFaceMat(bd.State, fi, false);
                         string fc = string.IsNullOrEmpty(bd.State.Facing) ? "up" : bd.State.Facing;
+                        for (int fi = 0; fi < 6; fi++)
+                        {
+                            bool isF = (fc == "up" && fi == 0) || (fc == "down" && fi == 1) || (fc == "east" && fi == 2) || (fc == "west" && fi == 3) || (fc == "north" && fi == 4) || (fc == "south" && fi == 5);
+                            bool isB = (fc == "up" && fi == 1) || (fc == "down" && fi == 0) || (fc == "east" && fi == 3) || (fc == "west" && fi == 2) || (fc == "north" && fi == 5) || (fc == "south" && fi == 4);
+                            fm[fi] = (isF || isB) ? _cat.GetFaceMat(bd.State, fi, false) : mExtSide;
+                        }
                         if (fc == "up")         emitLocalBox(0, 0, 0, 1, 0.75f, 1, fm, orientTop);
                         else if (fc == "down")  emitLocalBox(0, 0.25f, 0, 1, 1, 1, fm, orientTop);
                         else if (fc == "east")  emitLocalBox(0, 0, 0, 0.75f, 1, 1, fm, orientTop);
@@ -1979,7 +2019,7 @@ namespace Mc2Iw4x.Geometry
                 }
             }
 
-            // 2c. Waterlogged block fluid overlay (renders authentic water inside waterlogged stairs, slabs, fences, chains, sea pickles, etc.!)
+            // 2c. Waterlogged block fluid overlay (Z-fight-free & clips cleanly around solid stair/slab geometry!)
             {
                 _curEmissive = false;
                 var waterState = new BlockState { Name = "minecraft:water", Level = 0 };
@@ -1991,6 +2031,7 @@ namespace Mc2Iw4x.Geometry
                     return wb.Name == "minecraft:water" || wb.Waterlogged;
                 };
                 int dxE = _cfg.MirrorX ? -1 : 1;
+                const float wEps = 0.18f;
                 for (int x = 0; x < WX; x++)
                     for (int y = 0; y < WY; y++)
                         for (int z = 0; z < WZ; z++)
@@ -1998,21 +2039,57 @@ namespace Mc2Iw4x.Geometry
                             var bs = world[x, y, z];
                             if (!bs.Waterlogged || bs.Name == "minecraft:water") continue;
                             if (mWater < 0) mWater = _cat.GetFaceMat(waterState, 0, false);
+                            string bn = bs.Name;
                             float x0 = Math.Min(MxToWx(x), MxToWx(x + 1)), x1 = Math.Max(MxToWx(x), MxToWx(x + 1));
                             float y0 = MzToWy(z + 1), y1 = MzToWy(z);
-                            float z0 = MyToWz(y);
+                            float z0 = MyToWz(y), zm = z0 + _s * 0.5f;
                             bool waterAbove = hasWaterAt(x, y + 1, z);
                             float wh = waterAbove ? _s : (_s * (8.0f / 9.0f));
-                            if (!waterAbove)
-                                EmitQuad(mWater, new Vec3(x0, y0, z0 + wh), new Vec3(x1, y0, z0 + wh), new Vec3(x1, y1, z0 + wh), new Vec3(x0, y1, z0 + wh), new Vec3(0, 0, 1));
-                            if (x + dxE >= 0 && x + dxE < WX && !hasWaterAt(x + dxE, y, z) && !IsBlockOpaqueAt(world, WX, WY, WZ, x + dxE, y, z))
-                                EmitQuad(mWater, new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z0 + wh), new Vec3(x1, y0, z0 + wh), new Vec3(1, 0, 0));
-                            if (x - dxE >= 0 && x - dxE < WX && !hasWaterAt(x - dxE, y, z) && !IsBlockOpaqueAt(world, WX, WY, WZ, x - dxE, y, z))
-                                EmitQuad(mWater, new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z0 + wh), new Vec3(x0, y1, z0 + wh), new Vec3(-1, 0, 0));
-                            if (z - 1 >= 0 && !hasWaterAt(x, y, z - 1) && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z - 1))
-                                EmitQuad(mWater, new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z0 + wh), new Vec3(x1, y1, z0 + wh), new Vec3(0, 1, 0));
-                            if (z + 1 < WZ && !hasWaterAt(x, y, z + 1) && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
-                                EmitQuad(mWater, new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z0 + wh), new Vec3(x0, y0, z0 + wh), new Vec3(0, -1, 0));
+
+                            // Determine solid-covered sides & vertical span of waterlogged slabs/stairs so water never bleeds or Z-fights!
+                            bool isSlab = MaterialCatalog.IsSlab(bn);
+                            bool isStair = MaterialCatalog.IsStairs(bn);
+                            bool isTopHalf = (isSlab && bs.Type == "top") || (isStair && bs.Half == "top");
+                            float wZBot = (isSlab && !isTopHalf) || (isStair && !isTopHalf) ? (zm + 0.06f) : z0;
+                            float wZTop = (isSlab && isTopHalf) ? (zm - 0.06f) : (z0 + wh);
+                            if (wZTop <= wZBot + 0.1f) continue;
+
+                            bool solidPX = false, solidNX = false, solidPY = false, solidNY = false;
+                            if (isStair)
+                            {
+                                // Stair's back face (+ corner walls for inner stairs) is a full solid stone/wood wall — never draw water on it!
+                                string fc = bs.Facing ?? "north";
+                                if (fc == "east") solidPX = true;
+                                else if (fc == "west") solidNX = true;
+                                else if (fc == "north") solidPY = true;
+                                else if (fc == "south") solidNY = true;
+                                if (bs.Shape == "inner_left" || bs.Shape == "inner_right")
+                                {
+                                    bool isL = (bs.Shape == "inner_left");
+                                    if (fc == "north") { if (isL) solidNX = true; else solidPX = true; }
+                                    else if (fc == "south") { if (isL) solidPX = true; else solidNX = true; }
+                                    else if (fc == "east") { if (isL) solidPY = true; else solidNY = true; }
+                                    else if (fc == "west") { if (isL) solidNY = true; else solidPY = true; }
+                                }
+                            }
+
+                            bool wPX = hasWaterAt(x + dxE, y, z), wNX = hasWaterAt(x - dxE, y, z);
+                            bool wPY = hasWaterAt(x, y, z - 1),   wNY = hasWaterAt(x, y, z + 1);
+                            float ix0 = (wNX && !solidNX) ? x0 : (x0 + wEps);
+                            float ix1 = (wPX && !solidPX) ? x1 : (x1 - wEps);
+                            float iy0 = (wNY && !solidNY) ? y0 : (y0 + wEps);
+                            float iy1 = (wPY && !solidPY) ? y1 : (y1 - wEps);
+
+                            if (!waterAbove && !(isSlab && isTopHalf) && !(isStair && isTopHalf))
+                                EmitQuad(mWater, new Vec3(ix0, iy0, wZTop), new Vec3(ix1, iy0, wZTop), new Vec3(ix1, iy1, wZTop), new Vec3(ix0, iy1, wZTop), new Vec3(0, 0, 1));
+                            if (!solidPX && x + dxE >= 0 && x + dxE < WX && !wPX && !IsBlockOpaqueAt(world, WX, WY, WZ, x + dxE, y, z))
+                                EmitQuad(mWater, new Vec3(ix1, iy0, wZBot), new Vec3(ix1, iy1, wZBot), new Vec3(ix1, iy1, wZTop), new Vec3(ix1, iy0, wZTop), new Vec3(1, 0, 0));
+                            if (!solidNX && x - dxE >= 0 && x - dxE < WX && !wNX && !IsBlockOpaqueAt(world, WX, WY, WZ, x - dxE, y, z))
+                                EmitQuad(mWater, new Vec3(ix0, iy1, wZBot), new Vec3(ix0, iy0, wZBot), new Vec3(ix0, iy0, wZTop), new Vec3(ix0, iy1, wZTop), new Vec3(-1, 0, 0));
+                            if (!solidPY && z - 1 >= 0 && !wPY && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z - 1))
+                                EmitQuad(mWater, new Vec3(ix1, iy1, wZBot), new Vec3(ix0, iy1, wZBot), new Vec3(ix0, iy1, wZTop), new Vec3(ix1, iy1, wZTop), new Vec3(0, 1, 0));
+                            if (!solidNY && z + 1 < WZ && !wNY && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
+                                EmitQuad(mWater, new Vec3(ix0, iy0, wZBot), new Vec3(ix1, iy0, wZBot), new Vec3(ix1, iy0, wZTop), new Vec3(ix0, iy0, wZTop), new Vec3(0, -1, 0));
                         }
             }
 

@@ -122,6 +122,7 @@ namespace Mc2Iw4x.Models
         public bool IsTransparent, IsCutout, IsDoubleSided, IsGlossy, IsSky;
         public int SurfType;
         public byte AvgR, AvgG, AvgB;
+        public byte[] Thumb16; // 16x16x4 RGBA texture thumbnail for 3D map preview rendering
     }
 
     public sealed class MinecraftWorldVolume

@@ -251,6 +251,7 @@ namespace Mc2Iw4x.Geometry
                 }
             }
 
+            byte[] thumb16 = MinecraftTextureLoader.NearestUpscale(src, w, h, 16, 16);
             byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, 128, 128);
             string imgName = _prefix + "_" + key;
             IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
@@ -263,7 +264,8 @@ namespace Mc2Iw4x.Geometry
             {
                 Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
                 IsTransparent = isTransparent, IsCutout = isCutout, IsDoubleSided = isDoubleSided, IsGlossy = isGlossy,
-                IsSky = false, SurfType = surfType, AvgR = avgR, AvgG = avgG, AvgB = avgB
+                IsSky = false, SurfType = surfType, AvgR = avgR, AvgG = avgG, AvgB = avgB,
+                Thumb16 = thumb16
             });
             _matByKey[key] = id;
             return id;

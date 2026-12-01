@@ -65,16 +65,6 @@ namespace Mc2Iw4x.Pipeline
                     if (rc != 0 || !Directory.Exists(subbaseDump))
                         throw new InvalidOperationException($"Failed to dump 'mp_subbase' for snow FX (exit {rc}).");
                 }
-                string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
-                string derailSentinel = Path.Combine(derailDump, "fx", "snow", "snow_spiral_runner.iw4x.json");
-                if (!File.Exists(derailSentinel))
-                {
-                    if (Directory.Exists(derailDump)) Directory.Delete(derailDump, true);
-                    log?.Invoke("[1/6] Dumping 'mp_derail' for blowing snow FX...");
-                    int rc = ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_derail", log, ct);
-                    if (rc != 0 || !Directory.Exists(derailDump))
-                        throw new InvalidOperationException($"Failed to dump 'mp_derail' for snow FX (exit {rc}).");
-                }
             }
             if (cfg.EnableRainFx)
             {
