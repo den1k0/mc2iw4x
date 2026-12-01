@@ -42,14 +42,35 @@ namespace Mc2Iw4x.Pipeline
                 if (rc != 0 || !Directory.Exists(tplDump))
                     throw new InvalidOperationException($"Failed to dump template zone '{cfg.TemplateZone}' (exit {rc}).");
             }
+            // Dump mp_terminal once for clean ambient block sounds (lamp hum, computer fan, air vent, machinery)
+            {
+                string termDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_terminal");
+                string termSentinel = Path.Combine(termDump, "loaded_sound", "amb_emitters", "emt_elec_buzz1.wav");
+                if (!File.Exists(termSentinel))
+                {
+                    if (Directory.Exists(termDump)) Directory.Delete(termDump, true);
+                    log?.Invoke("[1/6] Dumping 'mp_terminal' for ambient block sound assets...");
+                    ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_terminal", log, ct);
+                }
+            }
             if (cfg.EnableSnowFx)
             {
+                string subbaseDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_subbase");
+                string subbaseSentinel = Path.Combine(subbaseDump, "fx", "snow", "snow_light_mp_subbase.iw4x.json");
+                if (!File.Exists(subbaseSentinel))
+                {
+                    if (Directory.Exists(subbaseDump)) Directory.Delete(subbaseDump, true);
+                    log?.Invoke("[1/6] Dumping 'mp_subbase' for falling snow FX...");
+                    int rc = ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_subbase", log, ct);
+                    if (rc != 0 || !Directory.Exists(subbaseDump))
+                        throw new InvalidOperationException($"Failed to dump 'mp_subbase' for snow FX (exit {rc}).");
+                }
                 string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
                 string derailSentinel = Path.Combine(derailDump, "fx", "snow", "snow_spiral_runner.iw4x.json");
                 if (!File.Exists(derailSentinel))
                 {
                     if (Directory.Exists(derailDump)) Directory.Delete(derailDump, true);
-                    log?.Invoke("[1/6] Dumping 'mp_derail' for snow ambient FX...");
+                    log?.Invoke("[1/6] Dumping 'mp_derail' for blowing snow FX...");
                     int rc = ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_derail", log, ct);
                     if (rc != 0 || !Directory.Exists(derailDump))
                         throw new InvalidOperationException($"Failed to dump 'mp_derail' for snow FX (exit {rc}).");

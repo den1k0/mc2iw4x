@@ -98,6 +98,7 @@ namespace Mc2Iw4x.Models
         public string AttackerMarkerTag { get; set; } = "piglinspawn";
         public string DynamicSpawnMarkerTag { get; set; } = "spawn";
         public string BombSiteMarkerTag { get; set; } = "bombplant";
+        public string HardpointMarkerTag { get; set; } = "hardpoint";
 
         public void GetBiomeTints(out byte grassR, out byte grassG, out byte grassB,
                                   out byte foliageR, out byte foliageG, out byte foliageB,

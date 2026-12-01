@@ -3,12 +3,21 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 
 namespace Mc2Iw4x.Textures
 {
+    public sealed class PaintingVariantInfo
+    {
+        public string AssetId;
+        public int Width;
+        public int Height;
+    }
+
     public sealed class MinecraftTextureLoader
     {
         private readonly Dictionary<string, byte[]> _jarTextures = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, PaintingVariantInfo> PaintingVariants { get; } = new Dictionary<string, PaintingVariantInfo>(StringComparer.OrdinalIgnoreCase);
 
         public int Count => _jarTextures.Count;
 
@@ -18,15 +27,41 @@ namespace Mc2Iw4x.Textures
                 throw new FileNotFoundException("Minecraft client JAR not found: " + jarPath, jarPath);
 
             _jarTextures.Clear();
+            PaintingVariants.Clear();
             using (var zip = ZipFile.OpenRead(jarPath))
             {
                 foreach (var entry in zip.Entries)
                 {
+                    if (entry.FullName.StartsWith("data/minecraft/painting_variant/", StringComparison.OrdinalIgnoreCase) &&
+                        entry.FullName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            using (var sr = new StreamReader(entry.Open()))
+                            {
+                                string txt = sr.ReadToEnd();
+                                string vName = Path.GetFileNameWithoutExtension(entry.Name);
+                                var mAsset = Regex.Match(txt, "\"asset_id\"\\s*:\\s*\"([^\"]+)\"");
+                                var mW = Regex.Match(txt, "\"width\"\\s*:\\s*(\\d+)");
+                                var mH = Regex.Match(txt, "\"height\"\\s*:\\s*(\\d+)");
+                                string asset = mAsset.Success ? mAsset.Groups[1].Value : vName;
+                                if (asset.StartsWith("minecraft:")) asset = asset.Substring(10);
+                                int pw = mW.Success ? int.Parse(mW.Groups[1].Value) : 1;
+                                int ph = mH.Success ? int.Parse(mH.Groups[1].Value) : 1;
+                                PaintingVariants[vName] = new PaintingVariantInfo { AssetId = asset, Width = pw, Height = ph };
+                            }
+                        }
+                        catch { }
+                        continue;
+                    }
+
                     if (!entry.FullName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) continue;
 
                     string key = null;
                     if (entry.FullName.StartsWith("assets/minecraft/textures/block/", StringComparison.OrdinalIgnoreCase))
                         key = Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/painting/", StringComparison.OrdinalIgnoreCase))
+                        key = "painting_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/chest/", StringComparison.OrdinalIgnoreCase))
                         key = "chest_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/signs/hanging/", StringComparison.OrdinalIgnoreCase))
@@ -108,6 +143,31 @@ namespace Mc2Iw4x.Textures
                         rgba[i + 2] = (byte)(212 + (int)(34 * t));
                     }
                 }
+                return rgba;
+            }
+        }
+
+        public byte[] LoadPngRGBADynamic(string pngName, out int w, out int h)
+        {
+            if (!_jarTextures.TryGetValue(pngName, out byte[] raw))
+            {
+                w = 16; h = 16;
+                byte[] fb = new byte[16 * 16 * 4];
+                for (int i = 0; i < fb.Length; i += 4) { fb[i] = 140; fb[i + 1] = 110; fb[i + 2] = 75; fb[i + 3] = 255; }
+                return fb;
+            }
+            using (var ms = new MemoryStream(raw))
+            using (var bmp = new Bitmap(ms))
+            {
+                w = bmp.Width; h = bmp.Height;
+                byte[] rgba = new byte[w * h * 4];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        Color c = bmp.GetPixel(x, y);
+                        int i = (y * w + x) * 4;
+                        rgba[i] = c.R; rgba[i + 1] = c.G; rgba[i + 2] = c.B; rgba[i + 3] = 255;
+                    }
                 return rgba;
             }
         }

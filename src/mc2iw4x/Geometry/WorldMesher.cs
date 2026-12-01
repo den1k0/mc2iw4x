@@ -1070,28 +1070,51 @@ namespace Mc2Iw4x.Geometry
                         {
                             if (n.Contains("torch"))
                             {
-                                int m = _cat.GetFaceMat(bs, 2, false);
+                                string tTex = n.Contains("soul_") ? "soul_torch" : (n.Contains("redstone_") ? "redstone_torch" : "torch");
+                                int mSide = _cat.RegisterSubRectMat("torch_" + tTex + "_s", tTex, 7, 6, 2, 10, 21);
+                                int mTop  = _cat.RegisterSubRectMat("torch_" + tTex + "_t", tTex, 7, 6, 2, 2, 21);
+                                int mBot  = _cat.RegisterSubRectMat("torch_" + tTex + "_b", tTex, 7, 13, 2, 2, 21);
                                 if (n.Contains("wall_torch"))
                                 {
+                                    // Exact template_torch_wall.json: origin at wall face (x=0), y=3.5px, tilted 22.5 deg outward!
                                     Vec3 bPos, dir;
-                                    if (bs.Facing == "east") { bPos = new Vec3(x0 + 1.5f*px, ym, z0 + 3.5f*px); dir = new Vec3(0.383f, 0, 0.924f); }
-                                    else if (bs.Facing == "west") { bPos = new Vec3(x1 - 1.5f*px, ym, z0 + 3.5f*px); dir = new Vec3(-0.383f, 0, 0.924f); }
-                                    else if (bs.Facing == "north") { bPos = new Vec3(xm, y0 + 1.5f*px, z0 + 3.5f*px); dir = new Vec3(0, 0.383f, 0.924f); }
-                                    else { bPos = new Vec3(xm, y1 - 1.5f*px, z0 + 3.5f*px); dir = new Vec3(0, -0.383f, 0.924f); }
-                                    EmitOrientedStickUV(m, bPos, dir, 10*px, px, px, 7f/16f, 6f/16f, 9f/16f, 1, 7f/16f, 6f/16f, 9f/16f, 8f/16f, 7f/16f, 14f/16f, 9f/16f, 1);
+                                    if (bs.Facing == "east")       { bPos = new Vec3(x0, ym, z0 + 3.5f*px); dir = new Vec3(0.383f, 0, 0.924f); }
+                                    else if (bs.Facing == "west")  { bPos = new Vec3(x1, ym, z0 + 3.5f*px); dir = new Vec3(-0.383f, 0, 0.924f); }
+                                    else if (bs.Facing == "north") { bPos = new Vec3(xm, y0, z0 + 3.5f*px); dir = new Vec3(0, 0.383f, 0.924f); }
+                                    else                           { bPos = new Vec3(xm, y1, z0 + 3.5f*px); dir = new Vec3(0, -0.383f, 0.924f); }
+                                    EmitOrientedStickUV(mSide, bPos, dir, 10*px, px, px, 0, 0, 1, 1, 0, 0, 1, 0.2f, 0, 0.8f, 1, 1);
                                 }
                                 else
                                 {
-                                    EmitBoxExactUV(m, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z0 + 10*px), 7f/16f, 6f/16f, 9f/16f, 1, 7f/16f, 6f/16f, 9f/16f, 8f/16f, 7f/16f, 14f/16f, 9f/16f, 1);
+                                    EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z0 + 10*px));
                                 }
                             }
                             else if (n == "minecraft:candle" || n.EndsWith("_candle"))
                             {
-                                int m = _cat.GetFaceMat(bs, 2, false);
+                                string shortN = n.Substring(10);
+                                string cTex = _cat.HasTexture(shortN) ? shortN : "candle";
+                                if (bs.Lit && _cat.HasTexture(cTex + "_lit")) cTex += "_lit";
+                                int mSide = _cat.RegisterSubRectMat("cnd_" + cTex + "_s", cTex, 0, 8, 2, 6, 21);
+                                int mTop  = _cat.RegisterSubRectMat("cnd_" + cTex + "_t", cTex, 0, 6, 2, 2, 21);
+                                int mBot  = _cat.RegisterSubRectMat("cnd_" + cTex + "_b", cTex, 0, 14, 2, 2, 21);
+                                int mWick = _cat.RegisterSubRectMat("cnd_" + cTex + "_w", cTex, 0, 5, 1, 1, 21);
                                 int cnt = Math.Max(1, Math.Min(4, bs.Candles));
-                                float[,] cp = { {0, 0}, {-2*px, 2*px}, {2*px, -1*px}, {2*px, 2*px} };
+                                // Exact MC coordinates (x0..x1, z0..z1, height) in 16px units from template_*_candles.json
+                                float[,] cd;
+                                if (cnt == 1)      cd = new float[,] { { 7, 7, 6 } };
+                                else if (cnt == 2) cd = new float[,] { { 5, 7, 5 }, { 9, 6, 6 } };
+                                else if (cnt == 3) cd = new float[,] { { 7, 9, 3 }, { 5, 7, 5 }, { 8, 6, 6 } };
+                                else               cd = new float[,] { { 6, 8, 3 }, { 9, 8, 5 }, { 5, 5, 5 }, { 8, 5, 6 } };
                                 for (int ci = 0; ci < cnt; ci++)
-                                    EmitBoxExactUV(m, new Vec3(xm + cp[ci,0] - px, ym + cp[ci,1] - px, z0), new Vec3(xm + cp[ci,0] + px, ym + cp[ci,1] + px, z0 + (5 + (ci % 2))*px), 0, 8f/16f, 2f/16f, 14f/16f, 0, 6f/16f, 2f/16f, 8f/16f, 0, 6f/16f, 2f/16f, 8f/16f);
+                                {
+                                    float cx0 = x0 + cd[ci, 0] * px, cx1 = cx0 + 2 * px;
+                                    // Note: MC +Z is South (-Y_iw4), so mcZ in [0..16] maps to y1 - mcZ*px
+                                    float cy1 = y1 - cd[ci, 1] * px, cy0 = cy1 - 2 * px;
+                                    float ch = cd[ci, 2] * px;
+                                    EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(cx0, cy0, z0), new Vec3(cx1, cy1, z0 + ch));
+                                    float wcx = (cx0 + cx1) * 0.5f, wcy = (cy0 + cy1) * 0.5f;
+                                    EmitBox(mWick, new Vec3(wcx - 0.35f * px, wcy - 0.35f * px, z0 + ch), new Vec3(wcx + 0.35f * px, wcy + 0.35f * px, z0 + ch + 1.2f * px));
+                                }
                             }
                             else if (n == "minecraft:sea_pickle")
                             {
@@ -1128,9 +1151,9 @@ namespace Mc2Iw4x.Geometry
                             }
                             else if (n == "minecraft:tripwire_hook")
                             {
-                                // Exact tripwire_hook.json: oak_planks base plate + angled wood arm + cutout iron ring from tripwire_hook.png!
+                                // Exact tripwire_hook.json: oak_planks base plate + angled wood arm + 3D hollow iron ring!
                                 int mWood = _cat.RegisterMinecraftMat("oak_planks", "oak_planks", false, false, false, 21, 255, 255, 255, false, 0, null, false);
-                                int mHook = _cat.GetFaceMat(bs, 0, false);
+                                int mIron = _cat.RegisterSubRectMat("tw_hook_iron", "tripwire_hook", 5, 3, 6, 2, 13);
                                 Vec3 wBase, dirOut, rgtA;
                                 if (bs.Facing == "east")
                                 {
@@ -1152,15 +1175,17 @@ namespace Mc2Iw4x.Geometry
                                     EmitBoxExactUV(mWood, new Vec3(xm - 2*px, y1 - 2*px, z0 + 1*px), new Vec3(xm + 2*px, y1, z0 + 9*px), 6f/16f, 7f/16f, 10f/16f, 15f/16f, 6f/16f, 0, 10f/16f, 2f/16f, 6f/16f, 14f/16f, 10f/16f, 1);
                                     wBase = new Vec3(xm, y1 - 2*px, z0 + 6*px); dirOut = new Vec3(0, -1, 0); rgtA = new Vec3(1, 0, 0);
                                 }
-                                Vec3 armDir = (dirOut + new Vec3(0, 0, 0.85f)).Normalized();
-                                EmitOrientedStickUV(mWood, wBase, armDir, 4.2f*px, 0.7f*px, 0.7f*px, 7f/16f, 9f/16f, 9f/16f, 14f/16f, 7f/16f, 9f/16f, 9f/16f, 11f/16f, 7f/16f, 9f/16f, 9f/16f, 11f/16f);
-                                // Cutout iron ring (tripwire_hook.png pixels 5..11 x 3..9) angled 45 deg at the tip
-                                Vec3 ringC = wBase + dirOut * (3.6f * px) + new Vec3(0, 0, 1.2f * px);
-                                Vec3 ringFwd = (dirOut + new Vec3(0, 0, -0.85f)).Normalized();
-                                Vec3 ringN = Vec3.Cross(rgtA, ringFwd).Normalized();
-                                float rr = 1.8f * px;
-                                EmitQuadExactUV(mHook, ringC - rgtA*rr - ringFwd*rr, ringC + rgtA*rr - ringFwd*rr, ringC + rgtA*rr + ringFwd*rr, ringC - rgtA*rr + ringFwd*rr,
-                                    5f/16f, 9f/16f, 11f/16f, 9f/16f, 11f/16f, 3f/16f, 5f/16f, 3f/16f, ringN);
+                                Vec3 armDir = (dirOut + new Vec3(0, 0, 1.0f)).Normalized();
+                                EmitOrientedStickUV(mWood, wBase, armDir, 4.0f*px, 0.7f*px, 0.7f*px, 7f/16f, 9f/16f, 9f/16f, 14f/16f, 7f/16f, 9f/16f, 9f/16f, 11f/16f, 7f/16f, 9f/16f, 9f/16f, 11f/16f);
+                                // 3D hollow iron ring mounted at the arm tip (angled -45 deg perpendicular to the wood arm)
+                                Vec3 tip = wBase + armDir * (3.7f * px);
+                                Vec3 ringFwd = (dirOut + new Vec3(0, 0, -1.0f)).Normalized();
+                                float rOut = 1.8f * px, rBar = 0.5f * px, rTh = 0.4f * px;
+                                // 4 iron sides of the hollow ring: front, back, left, right
+                                EmitOrientedStickUV(mIron, tip - rgtA * rOut + ringFwd * (rOut - rBar), rgtA, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
+                                EmitOrientedStickUV(mIron, tip - rgtA * rOut - ringFwd * (rOut - rBar), rgtA, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
+                                EmitOrientedStickUV(mIron, tip - rgtA * (rOut - rBar) - ringFwd * rOut, ringFwd, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
+                                EmitOrientedStickUV(mIron, tip + rgtA * (rOut - rBar) - ringFwd * rOut, ringFwd, 2 * rOut, rBar, rTh, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
                             }
                             else if (n.EndsWith("_pressure_plate"))
                             {
@@ -1537,12 +1562,23 @@ namespace Mc2Iw4x.Geometry
                         }
                         else if (n == "minecraft:scaffolding")
                         {
-                            int mTop = _cat.GetFaceMat(bs, 0, false), mSide = _cat.GetFaceMat(bs, 2, false);
-                            EmitQuadExactUV(mTop, new Vec3(x0, y0, z1), new Vec3(x1, y0, z1), new Vec3(x1, y1, z1), new Vec3(x0, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
-                            EmitQuadExactUV(mSide, new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
-                            EmitQuadExactUV(mSide, new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z1), new Vec3(x0, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
-                            EmitQuadExactUV(mSide, new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
-                            EmitQuadExactUV(mSide, new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                            // True 3D inset scaffolding (eliminates all Z-fighting between adjacent scaffolding blocks and walls!)
+                            int mTop = _cat.GetFaceMat(bs, 0, false);
+                            int mRim = _cat.RegisterSubRectMat("scaf_rim", "scaffolding_side", 0, 0, 16, 2, 21);
+                            int mLeg = _cat.RegisterSubRectMat("scaf_leg", "scaffolding_side", 0, 2, 2, 14, 21);
+                            float eps = 0.08f;
+                            float sx0 = x0 + eps, sx1 = x1 - eps, sy0 = y0 + eps, sy1 = y1 - eps, sz0 = z0 + eps, sz1 = z1 - eps;
+                            // Top 2px platform deck
+                            EmitBox6(mTop, mTop, mRim, mRim, mRim, mRim, new Vec3(sx0, sy0, sz1 - 2*px), new Vec3(sx1, sy1, sz1));
+                            // 4 solid 2x14x2 bamboo corner posts
+                            EmitBox(mLeg, new Vec3(sx0, sy0, sz0), new Vec3(sx0 + 2*px, sy0 + 2*px, sz1 - 2*px));
+                            EmitBox(mLeg, new Vec3(sx1 - 2*px, sy0, sz0), new Vec3(sx1, sy0 + 2*px, sz1 - 2*px));
+                            EmitBox(mLeg, new Vec3(sx0, sy1 - 2*px, sz0), new Vec3(sx0 + 2*px, sy1, sz1 - 2*px));
+                            EmitBox(mLeg, new Vec3(sx1 - 2*px, sy1 - 2*px, sz0), new Vec3(sx1, sy1, sz1 - 2*px));
+                            // Bottom horizontal beam rim when floating (no scaffolding below)
+                            bool scafBelow = (y > 0 && world[x, y - 1, z].Name == "minecraft:scaffolding");
+                            if (!scafBelow)
+                                EmitBox6(mTop, mTop, mRim, mRim, mRim, mRim, new Vec3(sx0, sy0, sz0), new Vec3(sx1, sy1, sz0 + 2*px));
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z1 - 2*px), Max = new Vec3(x1, y1, z1), MatIdx = MaterialCatalog.CMAT_WOOD });
                         }
                         else if (n == "minecraft:grindstone")
@@ -1634,9 +1670,28 @@ namespace Mc2Iw4x.Geometry
                         }
                         else if (n == "minecraft:brewing_stand")
                         {
-                            int mBase = _cat.GetFaceMat(bs, 0, false), mStand = _cat.GetFaceMat(bs, 5, false);
-                            EmitBox(mBase, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z0 + 2*px));
-                            EmitCross(mStand, x0 + px, y0 + px, z0 + 2*px, x1 - px, y1 - px, z0 + 14*px);
+                            // Exact brewing_stand.json: 3 cobblestone base plates + central 2x14x2 blaze rod + 3 radial arm/bottle fins!
+                            int mBase = _cat.GetFaceMat(bs, 0, false);
+                            int mStand = _cat.GetFaceMat(bs, 5, false);
+                            int mRodS = _cat.RegisterSubRectMat("brew_rod_s", "brewing_stand", 7, 2, 2, 14, 13);
+                            int mRodT = _cat.RegisterSubRectMat("brew_rod_t", "brewing_stand", 7, 7, 2, 2, 13);
+                            // 3 cobblestone feet ([9..15, 5..11], [1..7, 1..7], [1..7, 9..15] in MC coords)
+                            EmitBoxExactUV(mBase, new Vec3(x0 + 9*px, y1 - 11*px, z0), new Vec3(x0 + 15*px, y1 - 5*px, z0 + 2*px), 9f/16f, 14f/16f, 15f/16f, 1, 9f/16f, 5f/16f, 15f/16f, 11f/16f, 9f/16f, 5f/16f, 15f/16f, 11f/16f);
+                            EmitBoxExactUV(mBase, new Vec3(x0 + 1*px, y1 - 7*px, z0),  new Vec3(x0 + 7*px,  y1 - 1*px, z0 + 2*px), 1f/16f, 14f/16f, 7f/16f,  1, 1f/16f, 1f/16f, 7f/16f,  7f/16f,  1f/16f, 1f/16f, 7f/16f,  7f/16f);
+                            EmitBoxExactUV(mBase, new Vec3(x0 + 1*px, y1 - 15*px, z0), new Vec3(x0 + 7*px,  y1 - 9*px, z0 + 2*px), 1f/16f, 14f/16f, 7f/16f,  1, 1f/16f, 9f/16f, 7f/16f,  15f/16f, 1f/16f, 9f/16f, 7f/16f,  15f/16f);
+                            // Central blaze rod (7..9, 0..14, 7..9)
+                            EmitBox6(mRodT, mRodT, mRodS, mRodS, mRodS, mRodS, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z0 + 14*px));
+                            // 3 radial arms + bottles extending 8px from center toward each base plate (UV 0..8/16 x 0..1)
+                            float[] armAngles = { 0f, 135f * (float)Math.PI / 180f, 225f * (float)Math.PI / 180f };
+                            foreach (float ang in armAngles)
+                            {
+                                Vec3 outD = new Vec3((float)Math.Cos(ang), (float)Math.Sin(ang), 0);
+                                Vec3 armN = new Vec3(-outD.Y, outD.X, 0);
+                                Vec3 pIn0 = new Vec3(xm, ym, z0), pOut0 = new Vec3(xm + outD.X * 8*px, ym + outD.Y * 8*px, z0);
+                                Vec3 pIn1 = new Vec3(xm, ym, z1), pOut1 = new Vec3(xm + outD.X * 8*px, ym + outD.Y * 8*px, z1);
+                                // Outer edge of bottle is at u=0, inner rod attachment at u=8/16
+                                EmitQuadExactUV(mStand, pOut0, pIn0, pIn1, pOut1, 0, 1, 8f/16f, 1, 8f/16f, 0, 0, 0, armN);
+                            }
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z0 + 14*px), MatIdx = MaterialCatalog.CMAT_METAL });
                         }
                         else if (n == "minecraft:bell")
@@ -1961,6 +2016,55 @@ namespace Mc2Iw4x.Geometry
                         }
             }
 
+            // 2d. Paintings (exact 3D thickness, variant dimensions from painting_variant/*.json, and front+back textures!)
+            if (_vol.Paintings.Count > 0)
+            {
+                _curEmissive = false;
+                int mBack = _cat.RegisterPaintingMat("back");
+                float th = _s / 16.0f; // 1/16 block thickness (2.25 units)
+                float off = 0.08f; // anti-Z-fight wall separation
+                foreach (var pt in _vol.Paintings)
+                {
+                    string assetId = pt.Variant;
+                    int pw = 1, ph = 1;
+                    if (_cat.TryGetPaintingVariant(pt.Variant, out var vinfo))
+                    {
+                        assetId = vinfo.AssetId;
+                        pw = Math.Max(1, vinfo.Width);
+                        ph = Math.Max(1, vinfo.Height);
+                    }
+                    int mFront = _cat.RegisterPaintingMat(assetId);
+                    // Facing: 0=South(+Z_mc -> -Y_iw4), 1=West(-X_mc -> -X_iw4), 2=North(-Z_mc -> +Y_iw4), 3=East(+X_mc -> +X_iw4)
+                    Vec3 nrm;
+                    if (pt.Facing == 1)      nrm = new Vec3(_cfg.MirrorX ? 1f : -1f, 0, 0);
+                    else if (pt.Facing == 2) nrm = new Vec3(0, 1, 0);
+                    else if (pt.Facing == 3) nrm = new Vec3(_cfg.MirrorX ? -1f : 1f, 0, 0);
+                    else                     nrm = new Vec3(0, -1, 0);
+                    Vec3 up = new Vec3(0, 0, 1);
+                    Vec3 rgt = Vec3.Cross(up, nrm).Normalized();
+                    Vec3 ctr = new Vec3(MxToWx(pt.X), MzToWy(pt.Z), MyToWz(pt.Y));
+                    // pt.X/Y/Z is already centered on the painting thickness (0.5px off wall); push slightly outward off wall
+                    Vec3 cBack = ctr - nrm * (th * 0.5f - off);
+                    Vec3 cFront = cBack + nrm * th;
+                    float hw = pw * _s * 0.5f - 0.05f;
+                    float hh = ph * _s * 0.5f - 0.05f;
+
+                    Vec3 fBL = cFront - rgt * hw - up * hh, fBR = cFront + rgt * hw - up * hh;
+                    Vec3 fTR = cFront + rgt * hw + up * hh, fTL = cFront - rgt * hw + up * hh;
+                    Vec3 bBL = cBack - rgt * hw - up * hh,  bBR = cBack + rgt * hw - up * hh;
+                    Vec3 bTR = cBack + rgt * hw + up * hh,  bTL = cBack - rgt * hw + up * hh;
+
+                    // Front painting artwork
+                    EmitQuadExactUV(mFront, fBL, fBR, fTR, fTL, 0, 1, 1, 1, 1, 0, 0, 0, nrm);
+                    // Wooden back & 4 1px frame rim edges
+                    EmitQuadExactUV(mBack, bBR, bBL, bTL, bTR, 0, 1, 1, 1, 1, 0, 0, 0, nrm * -1f);
+                    EmitQuadExactUV(mBack, fTL, fTR, bTR, bTL, 0, 1f/16f, 1, 1f/16f, 1, 0, 0, 0, up);
+                    EmitQuadExactUV(mBack, bBL, bBR, fBR, fBL, 0, 1f/16f, 1, 1f/16f, 1, 0, 0, 0, up * -1f);
+                    EmitQuadExactUV(mBack, fBR, bBR, bTR, fTR, 0, 1, 1f/16f, 1, 1f/16f, 0, 0, 0, rgt);
+                    EmitQuadExactUV(mBack, bBL, fBL, fTL, bTL, 0, 1, 1f/16f, 1, 1f/16f, 0, 0, 0, rgt * -1f);
+                }
+            }
+
             // 3. Skybox enclosure
             _curEmissive = false;
             res.BxMin = Math.Min(MxToWx(0), MxToWx(WX));
@@ -2136,14 +2240,23 @@ namespace Mc2Iw4x.Geometry
                             int pri = 5;
                             float sep = 6.0f * _s;
                             if (bn == "minecraft:stonecutter" || bn == "minecraft:grindstone") { alias = "mc_snd_sawmill"; pri = 1; sep = 5.0f * _s; }
-                            else if (bn == "minecraft:jukebox") { alias = "elev_musak_loop"; pri = 1; sep = 8.0f * _s; }
+                            else if (bn == "minecraft:jukebox") { alias = "mc_snd_jukebox"; pri = 1; sep = 10.0f * _s; }
+                            else if (bn == "minecraft:brewing_stand") { alias = "mc_snd_brew"; pri = 2; sep = 6.0f * _s; }
+                            else if (bn == "minecraft:beehive" || bn == "minecraft:bee_nest") { alias = "mc_snd_bees"; pri = 2; sep = 6.0f * _s; }
                             else if (bn == "minecraft:campfire" || bn == "minecraft:soul_campfire" || bn == "minecraft:fire" || bn == "minecraft:soul_fire" ||
                                      ((bn == "minecraft:furnace" || bn == "minecraft:smoker") && bs.Lit)) { alias = "mc_snd_fire"; pri = 2; sep = 6.5f * _s; }
                             else if (bn == "minecraft:lava_cauldron" || bn == "minecraft:magma_block" || (bn == "minecraft:blast_furnace" && bs.Lit)) { alias = "mc_snd_lava"; pri = 2; sep = 7.5f * _s; }
-                            else if (bn == "minecraft:enchanting_table" || bn == "minecraft:brewing_stand" || bn == "minecraft:beacon" || bn.EndsWith("command_block")) { alias = "mc_snd_arcane"; pri = 3; sep = 6.0f * _s; }
+                            else if (bn == "minecraft:enchanting_table" || bn == "minecraft:beacon" || bn == "minecraft:end_portal_frame" ||
+                                     bn == "minecraft:respawn_anchor" || bn == "minecraft:conduit" || bn == "minecraft:sculk_catalyst" || bn == "minecraft:sculk_shrieker") { alias = "mc_snd_arcane"; pri = 3; sep = 6.5f * _s; }
+                            else if (bn.EndsWith("command_block") || bn == "minecraft:observer" || bn == "minecraft:comparator" || bn == "minecraft:repeater" ||
+                                     bn == "minecraft:daylight_detector" || bn == "minecraft:crafter" || bn == "minecraft:calibrated_sculk_sensor") { alias = "mc_snd_tech"; pri = 3; sep = 7.0f * _s; }
+                            else if (bn == "minecraft:piston" || bn == "minecraft:sticky_piston" || bn == "minecraft:dispenser" || bn == "minecraft:dropper" ||
+                                     bn == "minecraft:hopper" || bn == "minecraft:note_block") { alias = "mc_snd_machine"; pri = 3; sep = 7.5f * _s; }
                             else if (bn == "minecraft:lantern" || bn == "minecraft:soul_lantern" || bn == "minecraft:sea_lantern" ||
-                                     (bn == "minecraft:redstone_lamp" && bs.Lit) || bn == "minecraft:glowstone" || bn == "minecraft:shroomlight") { alias = "mc_snd_lamp"; pri = 4; sep = 7.0f * _s; }
+                                     (bn == "minecraft:redstone_lamp" && bs.Lit) || bn == "minecraft:glowstone" || bn == "minecraft:shroomlight" ||
+                                     bn.EndsWith("_froglight") || bn == "minecraft:end_rod") { alias = "mc_snd_lamp"; pri = 4; sep = 7.5f * _s; }
                             else if (bn == "minecraft:pointed_dripstone" || bn == "minecraft:water_cauldron") { alias = "mc_snd_drip"; pri = 4; sep = 7.0f * _s; }
+                            else if (bn.EndsWith("copper_grate") || bn == "minecraft:lightning_rod" || bn == "minecraft:blast_furnace") { alias = "mc_snd_vent"; pri = 4; sep = 8.0f * _s; }
                             if (alias != null)
                                 candidates.Add((pri, alias, new Vec3(MxToWx(x + 0.5f), MzToWy(z + 0.5f), MyToWz(y + 0.5f)), sep));
                         }
@@ -2154,7 +2267,7 @@ namespace Mc2Iw4x.Geometry
                         candidates.Add((3, "mc_snd_water", (wb.Min + wb.Max) * 0.5f, 9.0f * _s));
 
                 // Group by alias (ordered by priority) and pick round-robin so every present block sound
-                // category (sawmill, jukebox, fire, lava, water, arcane, lamp, drip) is represented!
+                // category (sawmill, jukebox, brew, bees, fire, lava, water, arcane, tech, machine, lamp, drip, vent) is represented!
                 var byAlias = new Dictionary<string, (int Pri, List<(Vec3 Pos, float MinSep)> Items)>();
                 foreach (var cand in candidates)
                 {
@@ -2166,10 +2279,10 @@ namespace Mc2Iw4x.Geometry
                 groups.Sort((a, b) => a.Pri.CompareTo(b.Pri));
 
                 bool progress = true;
-                while (res.SoundEmitters.Count < 32 && progress)
+                while (res.SoundEmitters.Count < 40 && progress)
                 {
                     progress = false;
-                    for (int gi = 0; gi < groups.Count && res.SoundEmitters.Count < 32; gi++)
+                    for (int gi = 0; gi < groups.Count && res.SoundEmitters.Count < 40; gi++)
                     {
                         var g = groups[gi];
                         if (g.Count >= 6) continue;

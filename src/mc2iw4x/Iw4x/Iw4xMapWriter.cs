@@ -23,6 +23,7 @@ namespace Mc2Iw4x.Iw4x
             string zoneSource = Path.Combine(cfg.Iw4xDir, "zone_source");
             string userMapDir = Path.Combine(cfg.Iw4xDir, "usermaps", mapName);
             string dumpDir = Path.Combine(cfg.Iw4xDir, "userraw", "dump", cfg.TemplateZone);
+            string subbaseDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_subbase");
             string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
             string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");
             bool isIndoor = cfg.WeatherPreset == "Indoor / Dungeon" || MinimapRenderer.DetectEnclosedRoof(vol);
@@ -36,46 +37,26 @@ namespace Mc2Iw4x.Iw4x
             Directory.CreateDirectory(zoneSource);
             Directory.CreateDirectory(userMapDir);
 
-            // 1. Copy snow or rain FX shaders/assets from stock zone dump if enabled
-            if (cfg.EnableSnowFx && Directory.Exists(derailDump))
+            // Helper to recursively copy stock FX + all referenced materials & sub-FX from a dumped stock zone
+            Action<string, string[]> copyFxTree = (srcDump, rootFxList) =>
             {
+                if (!Directory.Exists(srcDump)) return;
                 foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
                 {
-                    string src = Path.Combine(derailDump, folder), dst = Path.Combine(modSrc, folder);
+                    string src = Path.Combine(srcDump, folder), dst = Path.Combine(modSrc, folder);
                     if (Directory.Exists(src))
                         foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
                 }
-                string fxSrc = Path.Combine(derailDump, "fx", "snow");
-                if (Directory.Exists(fxSrc))
-                    foreach (var f in Directory.GetFiles(fxSrc)) File.Copy(f, Path.Combine(modSrc, "fx", "snow", Path.GetFileName(f)), true);
-                string noEff = Path.Combine(derailDump, "fx", "misc", "no_effect.iw4x.json");
-                if (File.Exists(noEff)) File.Copy(noEff, Path.Combine(modSrc, "fx", "misc", "no_effect.iw4x.json"), true);
-                foreach (var sm in new[] { "cloud_snowflake01_sort", "gfx_snow_flake", "gfx_snow_sheet", "gfx_smk_white_atlas", "gfx_smk_white_atlas_z3", "gfx_smk_white_atlas_add_sa_z5", "gfx_wind_hl_atlas_z20_godray", "gfx_fog_ground_atlas_z64_nofog_outdoor" })
-                {
-                    string mf = Path.Combine(derailDump, "materials", sm + ".iw4x.json");
-                    if (File.Exists(mf)) File.Copy(mf, Path.Combine(modSrc, "materials", sm + ".iw4x.json"), true);
-                }
-            }
-            if (cfg.EnableRainFx && Directory.Exists(underpassDump))
-            {
-                foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
-                {
-                    string src = Path.Combine(underpassDump, folder), dst = Path.Combine(modSrc, folder);
-                    if (Directory.Exists(src))
-                        foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
-                }
-                string noEff = Path.Combine(underpassDump, "fx", "misc", "no_effect.iw4x.json");
+                string noEff = Path.Combine(srcDump, "fx", "misc", "no_effect.iw4x.json");
                 if (File.Exists(noEff)) File.Copy(noEff, Path.Combine(modSrc, "fx", "misc", "no_effect.iw4x.json"), true);
 
-                var fxQueue = new Queue<string>();
+                var fxQueue = new Queue<string>(rootFxList);
                 var fxCopied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                fxQueue.Enqueue("weather/rain_mp_underpass");
-                fxQueue.Enqueue("weather/rain_splash");
                 while (fxQueue.Count > 0)
                 {
                     string fxRel = fxQueue.Dequeue();
                     if (!fxCopied.Add(fxRel)) continue;
-                    string srcFx = Path.Combine(underpassDump, "fx", fxRel.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                    string srcFx = Path.Combine(srcDump, "fx", fxRel.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
                     if (!File.Exists(srcFx)) continue;
                     string dstFx = Path.Combine(modSrc, "fx", fxRel.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
                     Directory.CreateDirectory(Path.GetDirectoryName(dstFx));
@@ -85,17 +66,28 @@ namespace Mc2Iw4x.Iw4x
                     foreach (Match m in Regex.Matches(txt, "\"([A-Za-z0-9_\\-/]+)\""))
                     {
                         string token = m.Groups[1].Value;
-                        string matSrc = Path.Combine(underpassDump, "materials", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                        string matSrc = Path.Combine(srcDump, "materials", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
                         if (File.Exists(matSrc))
                         {
                             string matDst = Path.Combine(modSrc, "materials", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
                             Directory.CreateDirectory(Path.GetDirectoryName(matDst));
                             File.Copy(matSrc, matDst, true);
                         }
-                        string subFx = Path.Combine(underpassDump, "fx", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
+                        string subFx = Path.Combine(srcDump, "fx", token.Replace('/', Path.DirectorySeparatorChar) + ".iw4x.json");
                         if (File.Exists(subFx) && !fxCopied.Contains(token)) fxQueue.Enqueue(token);
                     }
                 }
+            };
+
+            // 1. Copy falling snow or rain FX shaders/assets from stock zone dumps if enabled
+            if (cfg.EnableSnowFx)
+            {
+                copyFxTree(subbaseDump, new[] { "snow/snow_light_mp_subbase", "snow/snow_wind" });
+                copyFxTree(derailDump, new[] { "snow/snow_spiral_runner", "snow/snow_spray_detail_oriented_large_runner" });
+            }
+            if (cfg.EnableRainFx)
+            {
+                copyFxTree(underpassDump, new[] { "weather/rain_mp_underpass", "weather/rain_noise_splashes", "weather/rain_splash_lite_128x128" });
             }
 
             // Copy world shaders/techsets from template zone dump
@@ -128,10 +120,53 @@ namespace Mc2Iw4x.Iw4x
                     using (var s = e.Open()) s.Write(kv.Value, 0, kv.Value.Length);
                 }
 
-            // Write lightmaps, reflection probes, and $outdoor (NEVER override $identitynormalmap!)
+            // Write lightmaps, reflection probes, and authentic 128x128 $outdoor roof heightmap
+            // (0 = open sky so GPU falling snow/rain render cleanly outdoors; roof Z = clips snow/rain indoors!)
             {
-                byte[] outdoor = new byte[64 * 64]; for (int i = 0; i < outdoor.Length; i++) outdoor[i] = 255;
-                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "$outdoor.iw4xImage"), 3, 1, 1, 64, 64, 1, 0x32, outdoor);
+                const int odSize = 128;
+                byte[] outdoor = new byte[odSize * odSize];
+                float zLo = mesh.BzMin - 64f, zHi = mesh.BzMax + 256f, zSpan = Math.Max(1f, zHi - zLo);
+                for (int py = 0; py < odSize; py++)
+                {
+                    float v = (py + 0.5f) / odSize;
+                    int mz = Math.Max(0, Math.Min(vol.WZ - 1, vol.WZ - 1 - (int)Math.Floor(v * vol.WZ)));
+                    for (int px = 0; px < odSize; px++)
+                    {
+                        float u = (px + 0.5f) / odSize;
+                        int mx = (int)Math.Floor(u * vol.WX);
+                        if (cfg.MirrorX) mx = vol.WX - 1 - mx;
+                        mx = Math.Max(0, Math.Min(vol.WX - 1, mx));
+
+                        // Detect highest roof block that actually covers an enclosed interior space below it
+                        int roofY = -1;
+                        for (int my = vol.WY - 1; my >= 2; my--)
+                        {
+                            string bn = vol.Blocks[mx, my, mz].Name;
+                            if (MaterialCatalog.IsAirLike(bn) || bn == "minecraft:barrier" || bn.EndsWith("_leaves")) continue;
+                            // Check if there are >= 2 air-like blocks below this block (i.e. a ceiling/roof, not outdoor ground)
+                            if (MaterialCatalog.IsAirLike(vol.Blocks[mx, my - 1, mz].Name) && MaterialCatalog.IsAirLike(vol.Blocks[mx, my - 2, mz].Name))
+                            {
+                                roofY = my;
+                                break;
+                            }
+                            else
+                            {
+                                // Solid terrain column all the way down -> open outdoor ground!
+                                break;
+                            }
+                        }
+                        if (roofY >= 0)
+                        {
+                            float zNorm = (mesher.MyToWz(roofY) - zLo) / zSpan;
+                            outdoor[py * odSize + px] = (byte)Math.Max(1, Math.Min(254, (int)Math.Round(zNorm * 255f)));
+                        }
+                        else
+                        {
+                            outdoor[py * odSize + px] = 0;
+                        }
+                    }
+                }
+                IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "$outdoor.iw4xImage"), 3, 1, 1, odSize, odSize, 1, 0x32, outdoor);
                 byte[] lmPri = new byte[64 * 64]; for (int i = 0; i < lmPri.Length; i++) lmPri[i] = 188;
                 IwiWriter.WriteIw4xImage(Path.Combine(modSrc, "images", "lightmap0_primary.iw4xImage"), 3, 1, 2, 64, 64, 1, 0x32, lmPri);
                 byte[] lmSec = new byte[64 * 64 * 4]; for (int i = 0; i < lmSec.Length; i += 4) { lmSec[i] = 192; lmSec[i + 1] = 190; lmSec[i + 2] = 188; lmSec[i + 3] = 255; }
@@ -281,9 +316,10 @@ namespace Mc2Iw4x.Iw4x
             new Vec3(92, 92, 56),
             new Vec3(92, 92, 56),
             new Vec3(92, 92, 56),
-            new Vec3(24, 24, 24)
+            new Vec3(24, 24, 24),
+            new Vec3(144, 144, 64)
         };
-        private static readonly int[] SubContents = { 134217729, 134217729, 134217729, 134217729, 134217729, 1 };
+        private static readonly int[] SubContents = { 134217729, 134217729, 134217729, 134217729, 134217729, 1, 134217729 };
         private static int _staticBrushCount;
         private static int[] _subLbnIndices;
 
@@ -334,16 +370,39 @@ namespace Mc2Iw4x.Iw4x
             NbtMarker defAnchor = null, atkAnchor = null;
             var nbtSpawns = new List<NbtMarker>();
             var bombPlants = new List<NbtMarker>();
+            var hardpoints = new List<NbtMarker>();
             foreach (var mk in vol.Markers)
             {
                 if (!string.IsNullOrEmpty(cfg.DefenderMarkerTag) && mk.Tag.Equals(cfg.DefenderMarkerTag, StringComparison.OrdinalIgnoreCase)) defAnchor = mk;
                 else if (!string.IsNullOrEmpty(cfg.AttackerMarkerTag) && mk.Tag.Equals(cfg.AttackerMarkerTag, StringComparison.OrdinalIgnoreCase)) atkAnchor = mk;
                 else if (!string.IsNullOrEmpty(cfg.DynamicSpawnMarkerTag) && mk.Tag.Equals(cfg.DynamicSpawnMarkerTag, StringComparison.OrdinalIgnoreCase)) nbtSpawns.Add(mk);
                 else if (!string.IsNullOrEmpty(cfg.BombSiteMarkerTag) && mk.Tag.Equals(cfg.BombSiteMarkerTag, StringComparison.OrdinalIgnoreCase)) bombPlants.Add(mk);
+                else if (!string.IsNullOrEmpty(cfg.HardpointMarkerTag) && mk.Tag.Equals(cfg.HardpointMarkerTag, StringComparison.OrdinalIgnoreCase)) hardpoints.Add(mk);
             }
 
             if (defAnchor == null) defAnchor = findWalkableNear(WX * 0.15f, WZ * 0.5f);
             if (atkAnchor == null) atkAnchor = findWalkableNear(WX * 0.85f, WZ * 0.5f);
+
+            // Select 3 Domination flags (A near Allies, C near Axis, B near midpoint) from hardpoint markers
+            Func<NbtMarker, NbtMarker, float> dist2D = (a, b) =>
+            {
+                float dx = a.Mx - b.Mx, dz = a.Mz - b.Mz;
+                return dx * dx + dz * dz;
+            };
+            NbtMarker domA, domB, domC;
+            if (hardpoints.Count >= 3)
+            {
+                domA = hardpoints.OrderBy(h => dist2D(h, defAnchor)).First();
+                domC = hardpoints.Where(h => h != domA).OrderBy(h => dist2D(h, atkAnchor)).First();
+                var midAC = new NbtMarker { Mx = (domA.Mx + domC.Mx) * 0.5f, My = (domA.My + domC.My) * 0.5f, Mz = (domA.Mz + domC.Mz) * 0.5f };
+                domB = hardpoints.Where(h => h != domA && h != domC).OrderBy(h => dist2D(h, midAC)).First();
+            }
+            else
+            {
+                domA = hardpoints.Count > 0 ? hardpoints[0] : findWalkableNear(WX * 0.25f, WZ * 0.5f);
+                domB = hardpoints.Count > 1 ? hardpoints[1] : findWalkableNear(WX * 0.50f, WZ * 0.5f);
+                domC = findWalkableNear(WX * 0.75f, WZ * 0.5f);
+            }
 
             var ents = new StringBuilder();
             string wsAmbient = isIndoor ? "0.10" : "0.14";
@@ -415,7 +474,31 @@ namespace Mc2Iw4x.Iw4x
                 if (yaw < 0) yaw += 360;
                 emitSpawn("mp_tdm_spawn", sx, mk.My, sz, yaw);
                 emitSpawn("mp_dm_spawn", sx, mk.My, sz, yaw);
-                emitSpawn("mp_dom_spawn", sx, mk.My, sz, yaw);
+                float dA = dist2D(mk, domA), dB = dist2D(mk, domB), dC = dist2D(mk, domC);
+                string nearFlag = (dA <= dB && dA <= dC) ? "flag1" : (dB <= dC ? "flag2" : "flag3");
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"mp_dom_spawn\"\n\"script_linkto\" \"{4}\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 {3} 0\"\n}}",
+                    (int)Math.Round(mesher.MxToWx(sx)), (int)Math.Round(mesher.MzToWy(sz)), (int)Math.Round(mesher.MyToWz(mk.My)) + 16, yaw, nearFlag));
+            }
+
+            // Domination flags (_a, _b, _c) & descriptors (flag1, flag2, flag3) from hardpoint markers
+            var domFlags = new[] { (domA, "_a", "flag1", "flag2 flag3"), (domB, "_b", "flag2", "flag1 flag3"), (domC, "_c", "flag3", "flag1 flag2") };
+            foreach (var df in domFlags)
+            {
+                int fx = (int)Math.Round(mesher.MxToWx(df.Item1.Mx)), fy = (int)Math.Round(mesher.MzToWy(df.Item1.Mz)), fz = (int)Math.Round(mesher.MyToWz(df.Item1.My));
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_radius\"\n\"targetname\" \"flag_primary\"\n\"script_gameobjectname\" \"dom onslaught\"\n\"script_label\" \"{3}\"\n\"radius\" \"160\"\n\"height\" \"128\"\n\"origin\" \"{0} {1} {2}\"\n}}", fx, fy, fz, df.Item2));
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"flag_descriptor\"\n\"script_linkname\" \"{3}\"\n\"script_linkto\" \"{4}\"\n\"origin\" \"{0} {1} {2}\"\n}}", fx, fy, fz + 64, df.Item3, df.Item4));
+            }
+
+            // Headquarters (koth) hardpoints & radio capture triggers from hardpoint markers
+            var hqList = hardpoints.Count > 0 ? hardpoints : new List<NbtMarker> { domA, domB, domC };
+            int hqCount = Math.Min(8, hqList.Count);
+            for (int hi = 0; hi < hqCount; hi++)
+            {
+                var hp = hqList[hi];
+                int hx = (int)Math.Round(mesher.MxToWx(hp.Mx)), hy = (int)Math.Round(mesher.MzToWy(hp.Mz)), hz = (int)Math.Round(mesher.MyToWz(hp.My));
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"hq_hardpoint\"\n\"target\" \"hq_vis_{3}\"\n\"script_gameobjectname\" \"hq\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", hx, hy, hz + 4, hi));
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"hq_vis_{3}\"\n\"script_gameobjectname\" \"hq\"\n\"origin\" \"{0} {1} {2}\"\n}}", hx, hy, hz + 4, hi));
+                ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_multiple\"\n\"targetname\" \"radiotrigger\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*7\"\n}}", hx, hy, hz + 48));
             }
 
             var bpB = bombPlants.Count > 0 ? bombPlants[0] : findWalkableNear(WX * 0.35f, WZ * 0.25f);
@@ -666,8 +749,11 @@ namespace Mc2Iw4x.Iw4x
                 var usedMats = new List<string>();
                 foreach (var sf in mesh.Surfaces) { string mn = cat.Materials[sf.MatIdx].MatName; if (!usedMats.Contains(mn)) usedMats.Add(mn); }
                 setI32(0x0F4, usedMats.Count); setU32(0x0F8, 1);
-                setF32(0x15C + 0 * 4, 1.0f / 4096.0f); setF32(0x15C + 5 * 4, 1.0f / 4096.0f); setF32(0x15C + 10 * 4, 1.0f / 2048.0f);
-                setF32(0x15C + 12 * 4, 0.5f); setF32(0x15C + 13 * 4, 0.5f); setF32(0x15C + 14 * 4, 0.1f); setF32(0x15C + 15 * 4, 1.0f);
+                float odW = Math.Max(1f, mesh.BxMax - mesh.BxMin);
+                float odH = Math.Max(1f, mesh.ByMax - mesh.ByMin);
+                float odZ0 = mesh.BzMin - 64f, odZSpan = Math.Max(1f, (mesh.BzMax + 256f) - odZ0);
+                setF32(0x15C + 0 * 4, 1.0f / odW); setF32(0x15C + 5 * 4, 1.0f / odH); setF32(0x15C + 10 * 4, 1.0f / odZSpan);
+                setF32(0x15C + 12 * 4, -mesh.BxMin / odW); setF32(0x15C + 13 * 4, -mesh.ByMin / odH); setF32(0x15C + 14 * 4, -odZ0 / odZSpan); setF32(0x15C + 15 * 4, 1.0f);
                 setU32(0x19C, 1); setU32(0x1A0, 1); setU32(0x1A4, 1); setU32(0x1B0, 1); setU32(0x1C0, 1); setU32(0x1C4, 1);
                 uint opaqueCount = (uint)Math.Max(0, Math.Min((int)surfCount, mesh.OpaqueSurfCount));
                 setU32(0x1C8, 0); setU32(0x1CC, surfCount); setU32(0x1D0, surfCount);
@@ -742,15 +828,22 @@ namespace Mc2Iw4x.Iw4x
             var packedAliases = new List<string>();
             if (mesh.SoundEmitters.Count == 0) return packedAliases;
 
-            var soundDefs = new Dictionary<string, (string WavRel, float Vol, float Pitch, float DistMin, float DistMax)>
+            // (WavRel, Vol, Pitch, DistMin, DistMax, SoundType[1=loaded, 2=streamed], Flags)
+            var soundDefs = new Dictionary<string, (string WavRel, float Vol, float Pitch, float DistMin, float DistMax, int Type, int Flags)>
             {
-                ["mc_snd_sawmill"] = ("explosions/dest_generator_dam_lp01.wav", 0.34f, 1.35f, 24f, 260f),
-                ["mc_snd_lamp"]    = ("amb_emitters/emt_powerline_hum3_loop.wav", 0.22f, 1.00f, 18f, 210f),
-                ["mc_snd_fire"]    = ("fire/fire_woodtrash_medium1v2.wav",       0.40f, 1.00f, 24f, 280f),
-                ["mc_snd_lava"]    = ("fire/fire_metal_med1v2.wav",              0.36f, 0.92f, 28f, 300f),
-                ["mc_snd_water"]   = ("amb_emitters/emt_water_river_dist_loop.wav", 0.30f, 1.00f, 28f, 320f),
-                ["mc_snd_drip"]    = ("amb_emitters/emt_water_drippy_verby.wav", 0.28f, 1.00f, 20f, 220f),
-                ["mc_snd_arcane"]  = ("amb_emitters/emt_oilrig_hum_close.wav",   0.22f, 1.25f, 18f, 210f)
+                ["mc_snd_jukebox"] = ("music/emt_mx_airport_dining.wav",             0.55f, 1.00f, 48f, 520f, 2, 12581),
+                ["mc_snd_sawmill"] = ("explosions/dest_generator_dam_lp01.wav",      0.34f, 1.35f, 24f, 260f, 1, 1701),
+                ["mc_snd_lamp"]    = ("amb_emitters/emt_elec_buzz1.wav",             0.18f, 0.95f, 16f, 190f, 1, 1701),
+                ["mc_snd_fire"]    = ("fire/fire_woodtrash_medium1v2.wav",           0.40f, 1.00f, 24f, 280f, 1, 1701),
+                ["mc_snd_lava"]    = ("fire/fire_metal_med1v2.wav",                  0.36f, 0.92f, 28f, 300f, 1, 1701),
+                ["mc_snd_water"]   = ("amb_emitters/emt_water_river_dist_loop.wav",  0.30f, 1.00f, 28f, 320f, 1, 1701),
+                ["mc_snd_drip"]    = ("amb_emitters/emt_water_drippy_verby.wav",     0.28f, 1.00f, 20f, 220f, 1, 1701),
+                ["mc_snd_brew"]    = ("amb_emitters/emt_propane_gas_leak_loop.wav",  0.26f, 1.10f, 18f, 220f, 1, 1701),
+                ["mc_snd_bees"]    = ("amb_emitters/emt_fly_loop3.wav",              0.24f, 0.85f, 16f, 210f, 1, 1701),
+                ["mc_snd_arcane"]  = ("amb_emitters/emt_oilrig_hum_close.wav",       0.22f, 1.25f, 18f, 210f, 1, 1701),
+                ["mc_snd_tech"]    = ("amb_emitters/emt_computer_fan1.wav",          0.26f, 1.00f, 18f, 220f, 1, 1701),
+                ["mc_snd_machine"] = ("amb_emitters/emt_baggage_belt_loop1.wav",     0.24f, 1.00f, 20f, 240f, 1, 1701),
+                ["mc_snd_vent"]    = ("amb_emitters/emt_ac_vent_blow1.wav",          0.22f, 1.00f, 18f, 210f, 1, 1701)
             };
 
             var neededAliases = new HashSet<string>();
@@ -758,20 +851,40 @@ namespace Mc2Iw4x.Iw4x
                 if (soundDefs.ContainsKey(se.Alias)) neededAliases.Add(se.Alias);
             if (neededAliases.Count == 0) return packedAliases;
 
-            // Extract needed stock WAV files from IW4x main/*.iwd into modSrc/loaded_sound/...
+            // Collect needed loaded_sound WAVs (type==1) from mp_terminal dump AND IW4x main/*.iwd
             var wantedWavs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var foundWavs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string termSoundDir = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_terminal", "loaded_sound");
             foreach (var al in neededAliases)
             {
-                string wavRel = soundDefs[al].WavRel;
-                wantedWavs["sound/" + wavRel] = wavRel;
+                var def = soundDefs[al];
+                if (def.Type == 2)
+                {
+                    // Streamed sound lives natively in IW4x main/*.iwd (e.g., iw_07.iwd Sound/music/emt_mx_airport_dining.wav)
+                    foundWavs.Add(def.WavRel);
+                    continue;
+                }
+                string wavRel = def.WavRel;
+                string termFile = Path.Combine(termSoundDir, wavRel.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(termFile))
+                {
+                    string dst = Path.Combine(modSrc, "loaded_sound", wavRel.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                    File.Copy(termFile, dst, true);
+                    foundWavs.Add(wavRel);
+                }
+                else
+                {
+                    wantedWavs["sound/" + wavRel] = wavRel;
+                }
             }
-            var foundWavs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             string mainDir = Path.Combine(cfg.Iw4xDir, "main");
-            if (Directory.Exists(mainDir))
+            if (wantedWavs.Count > 0 && Directory.Exists(mainDir))
             {
                 foreach (var iwdFile in Directory.GetFiles(mainDir, "*.iwd"))
                 {
-                    if (foundWavs.Count >= wantedWavs.Count) break;
+                    if (foundWavs.Count >= neededAliases.Count) break;
                     try
                     {
                         using (var zip = ZipFile.OpenRead(iwdFile))
@@ -802,6 +915,7 @@ namespace Mc2Iw4x.Iw4x
                 string pitStr = def.Pitch.ToString("0.####", Inv);
                 string dMinStr = def.DistMin.ToString("0.0", Inv);
                 string dMaxStr = def.DistMax.ToString("0.0", Inv);
+                string curve = (def.Type == 2) ? "weapon1" : "reaction";
                 string sndJson = $@"{{
     ""aliasName"": ""{al}"",
     ""count"": 1,
@@ -814,7 +928,7 @@ namespace Mc2Iw4x.Iw4x
             ""envelopMax"": 0.0,
             ""envelopMin"": 0.0,
             ""envelopPercentage"": 0.0,
-            ""flags"": 1701,
+            ""flags"": {def.Flags},
             ""lfePercentage"": 0.0,
             ""mixerGroup"": null,
             ""pitchMax"": {pitStr},
@@ -843,10 +957,10 @@ namespace Mc2Iw4x.Iw4x
             ""soundFile"": ""{def.WavRel}"",
             ""startDelay"": 0,
             ""subtitle"": null,
-            ""type"": 1,
+            ""type"": {def.Type},
             ""volMax"": {volStr},
             ""volMin"": {volStr},
-            ""volumeFalloffCurve"": ""reaction""
+            ""volumeFalloffCurve"": ""{curve}""
         }}]
 }}
 ";
@@ -864,26 +978,56 @@ namespace Mc2Iw4x.Iw4x
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
             {
-                int step = Math.Max(18, Math.Max(vol.WX, vol.WZ) / 4);
-                for (int gx = step / 2; gx < vol.WX - 6; gx += step)
-                    for (int gz = step / 2; gz < vol.WZ - 6; gz += step)
+                // Spawn wide-canopy falling weather emitters (3000x3000 unit clouds) with exact (0,0,1) UP vector + triggerFX
+                // just like stock mp_subbase (snow_light_mp_subbase) & mp_underpass (rain_mp_underpass)!
+                // The real $outdoor heightmap automatically stops particles under roofs/ceilings!
+                float midZ = (mesh.BzMin + mesh.BzMax) * 0.5f;
+                int canopyZ = (int)Math.Round(midZ + 140f);
+                int nx = Math.Max(1, (int)Math.Ceiling((mesh.BxMax - mesh.BxMin) / 1400f));
+                int ny = Math.Max(1, (int)Math.Ceiling((mesh.ByMax - mesh.ByMin) / 1400f));
+                for (int ix = 0; ix < nx; ix++)
+                    for (int iy = 0; iy < ny; iy++)
                     {
-                        int topY = 0;
-                        for (int gy = vol.WY - 1; gy >= 0; gy--) if (!MaterialCatalog.IsAirLike(vol.Blocks[gx, gy, gz].Name)) { topY = gy; break; }
-                        int wx2 = (int)Math.Round(mesher.MxToWx(gx + 0.5f));
-                        int wy2 = (int)Math.Round(mesher.MzToWy(gz + 0.5f));
-                        int wz2 = (int)Math.Round(mesher.MyToWz(topY + 2));
+                        int cx = (int)Math.Round(mesh.BxMin + (mesh.BxMax - mesh.BxMin) * (ix + 0.5f) / nx);
+                        int cy = (int)Math.Round(mesh.ByMin + (mesh.ByMax - mesh.ByMin) * (iy + 0.5f) / ny);
                         if (cfg.EnableSnowFx)
                         {
-                            weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spiral\"], 3.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 36));
-                            if (((gx + gz) / step) % 2 == 0)
-                                weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"snow_spray\"], 4.5, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 16));
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_light\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ));
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_wind\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ - 60));
                         }
                         if (cfg.EnableRainFx)
                         {
-                            weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"rain_fall\"], 2.0, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 72));
-                            if (((gx + gz) / step) % 2 == 0)
-                                weatherSpots.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"rain_splash\"], 3.0, ({0}, {1}, {2}) );", wx2, wy2, wz2 + 8));
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"rain_fall\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ + 80));
+                        }
+                    }
+
+                // Ground-level accents (snow spirals / rain splashes) on open outdoor terrain
+                int step = Math.Max(16, Math.Max(vol.WX, vol.WZ) / 5);
+                for (int gx = step / 2; gx < vol.WX - 4; gx += step)
+                    for (int gz = step / 2; gz < vol.WZ - 4; gz += step)
+                    {
+                        int topY = 0;
+                        bool hasRoof = false;
+                        for (int gy = vol.WY - 1; gy >= 2; gy--)
+                        {
+                            string bn = vol.Blocks[gx, gy, gz].Name;
+                            if (MaterialCatalog.IsAirLike(bn) || bn == "minecraft:barrier") continue;
+                            if (MaterialCatalog.IsAirLike(vol.Blocks[gx, gy - 1, gz].Name) && MaterialCatalog.IsAirLike(vol.Blocks[gx, gy - 2, gz].Name))
+                                hasRoof = true;
+                            topY = gy;
+                            break;
+                        }
+                        if (hasRoof || topY <= 0) continue;
+                        int wx2 = (int)Math.Round(mesher.MxToWx(gx + 0.5f));
+                        int wy2 = (int)Math.Round(mesher.MzToWy(gz + 0.5f));
+                        int wz2 = (int)Math.Round(mesher.MyToWz(topY + 1));
+                        if (cfg.EnableSnowFx)
+                        {
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_spiral\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", wx2, wy2, wz2 + 12));
+                        }
+                        if (cfg.EnableRainFx)
+                        {
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"rain_splash\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", wx2, wy2, wz2 + 2));
                         }
                     }
             }
@@ -1012,9 +1156,9 @@ namespace Mc2Iw4x.Iw4x
 {lavaFunc}";
             string fxGsc;
             if (cfg.EnableSnowFx)
-                fxGsc = "main()\n{\n    level._effect[\"snow_spiral\"] = loadfx(\"snow/snow_spiral_runner\");\n    level._effect[\"snow_spray\"]  = loadfx(\"snow/snow_spray_detail_oriented_large_runner\");\n    level._effect[\"snow_clouds\"] = loadfx(\"snow/snow_clouds_mp_derail\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
+                fxGsc = "main()\n{\n    level._effect[\"snow_light\"]  = loadfx(\"snow/snow_light_mp_subbase\");\n    level._effect[\"snow_wind\"]   = loadfx(\"snow/snow_wind\");\n    level._effect[\"snow_spiral\"] = loadfx(\"snow/snow_spiral_runner\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
             else if (cfg.EnableRainFx)
-                fxGsc = "main()\n{\n    level._effect[\"rain_fall\"]   = loadfx(\"weather/rain_mp_underpass\");\n    level._effect[\"rain_splash\"] = loadfx(\"weather/rain_splash\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
+                fxGsc = "main()\n{\n    level._effect[\"rain_fall\"]   = loadfx(\"weather/rain_mp_underpass\");\n    level._effect[\"rain_splash\"] = loadfx(\"weather/rain_splash_lite_128x128\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
             else
                 fxGsc = "main()\n{\n}\n";
 
@@ -1044,14 +1188,14 @@ namespace Mc2Iw4x.Iw4x
             csv.AppendLine($"material,compass_map_{mapName}");
             if (cfg.EnableSnowFx)
             {
+                csv.AppendLine("fx,snow/snow_light_mp_subbase");
+                csv.AppendLine("fx,snow/snow_wind");
                 csv.AppendLine("fx,snow/snow_spiral_runner");
-                csv.AppendLine("fx,snow/snow_spray_detail_oriented_large_runner");
-                csv.AppendLine("fx,snow/snow_clouds_mp_derail");
             }
             if (cfg.EnableRainFx)
             {
                 csv.AppendLine("fx,weather/rain_mp_underpass");
-                csv.AppendLine("fx,weather/rain_splash");
+                csv.AppendLine("fx,weather/rain_splash_lite_128x128");
             }
             if (customSounds != null)
                 foreach (var sa in customSounds) csv.AppendLine("sound," + sa);

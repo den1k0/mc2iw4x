@@ -364,11 +364,21 @@ namespace Mc2Iw4x.Nbt
                             if (!string.IsNullOrEmpty(bde.State.Name) && bde.State.Name != "minecraft:air")
                                 vol.BlockDisplays.Add(bde);
                         }
+                        else if (nbt.ContainsKey("id") && nbt["id"].ToString() == "minecraft:painting")
+                        {
+                            string variant = nbt.ContainsKey("variant") ? nbt["variant"].ToString()
+                                : (nbt.ContainsKey("Motive") ? nbt["Motive"].ToString() : "kebab");
+                            if (variant.StartsWith("minecraft:")) variant = variant.Substring(10);
+                            int facing = 0;
+                            if (nbt.ContainsKey("facing")) facing = Convert.ToInt32(nbt["facing"]);
+                            else if (nbt.ContainsKey("Facing")) facing = Convert.ToInt32(nbt["Facing"]);
+                            vol.Paintings.Add(new PaintingEntity { X = ex, Y = ey, Z = ez, Variant = variant, Facing = facing });
+                        }
                     }
                 }
             }
 
-            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.Markers.Count} markers)");
+            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.Paintings.Count} paintings, {vol.Markers.Count} markers)");
             return vol;
         }
     }

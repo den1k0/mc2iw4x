@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Mc2Iw4x.Models;
 using Mc2Iw4x.Textures;
 
@@ -312,6 +313,36 @@ namespace Mc2Iw4x.Geometry
             return id;
         }
 
+        public bool TryGetPaintingVariant(string variant, out PaintingVariantInfo info) =>
+            _texLoader.PaintingVariants.TryGetValue(variant, out info);
+
+        public int RegisterPaintingMat(string assetId)
+        {
+            string pngKey = "painting_" + assetId;
+            string key = "paint_" + Regex.Replace(assetId.ToLowerInvariant(), @"[^a-z0-9_]", "_");
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] src = _texLoader.LoadPngRGBADynamic(pngKey, out int w, out int h);
+            long sr = 0, sg = 0, sb = 0, cnt = Math.Max(1, w * h);
+            for (int i = 0; i < src.Length; i += 4) { sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; }
+            int dstW = (w >= 48) ? 256 : 128;
+            int dstH = (h >= 48) ? 256 : 128;
+            byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, dstW, dstH);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dstW, dstH, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = 21,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public bool HasTexture(string key) => _texLoader.ContainsKey(key);
+
         public int RegisterChestPartMat(string key, string sheetName, bool isTop, int surfType, bool isFront = false)
         {
             if (_matByKey.TryGetValue(key, out int existing)) return existing;
@@ -564,7 +595,11 @@ namespace Mc2Iw4x.Geometry
             }
             if (n == "sea_pickle") return "sea_pickle";
             if (n.EndsWith("_shulker_box") || n == "shulker_box") return _texLoader.ContainsKey(n) ? n : "shulker_box";
-            if (n.EndsWith("_candle")) return _texLoader.ContainsKey(n) ? n : "candle";
+            if (n == "candle" || n.EndsWith("_candle"))
+            {
+                string baseTex = _texLoader.ContainsKey(n) ? n : "candle";
+                return (bs.Lit && _texLoader.ContainsKey(baseTex + "_lit")) ? (baseTex + "_lit") : baseTex;
+            }
             if (n.EndsWith("_pressure_plate"))
             {
                 string mat = n.Substring(0, n.Length - 15);
@@ -745,7 +780,7 @@ namespace Mc2Iw4x.Geometry
             if (n == "lightning_rod") return "lightning_rod";
             if (n == "lever") return (face == 0) ? "cobblestone" : "lever";
             if (n == "tripwire_hook") return "tripwire_hook";
-            if (n == "candle") return "white_candle";
+            if (n == "candle") return (bs.Lit && _texLoader.ContainsKey("candle_lit")) ? "candle_lit" : "candle";
             if (n == "torch" || n == "wall_torch") return "torch";
             if (n == "soul_torch" || n == "soul_wall_torch") return "soul_torch";
             if (n == "redstone_torch" || n == "redstone_wall_torch") return "redstone_torch";
