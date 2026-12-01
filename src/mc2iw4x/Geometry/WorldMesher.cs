@@ -268,9 +268,9 @@ namespace Mc2Iw4x.Geometry
             EmitQuadExactUV(mSide, b1, b2, t2, t1, su0, sv1, su1, sv1, su1, sv0, su0, sv0, right);
             EmitQuadExactUV(mSide, b2, b3, t3, t2, su0, sv1, su1, sv1, su1, sv0, su0, sv0, fwd);
             EmitQuadExactUV(mSide, b3, b0, t0, t3, su0, sv1, su1, sv1, su1, sv0, su0, sv0, right * -1f);
-            // Note: (right, fwd, up) is left-handed (Cross(right, fwd) == -up), so +up cap is t0->t3->t2->t1 and -up cap is b0->b1->b2->b3!
-            EmitQuadExactUV(mTop, t0, t3, t2, t1, tu0, tv1, tu1, tv1, tu1, tv0, tu0, tv0, up);
-            EmitQuadExactUV(mBot, b0, b1, b2, b3, bu0, bv1, bu1, bv1, bu1, bv0, bu0, bv0, up * -1f);
+            // (right, fwd, up) is right-handed (Cross(right, fwd) == +up), so +up cap is t0->t1->t2->t3 and -up cap is b0->b3->b2->b1!
+            EmitQuadExactUV(mTop, t0, t1, t2, t3, tu0, tv1, tu1, tv1, tu1, tv0, tu0, tv0, up);
+            EmitQuadExactUV(mBot, b0, b3, b2, b1, bu0, bv1, bu1, bv1, bu1, bv0, bu0, bv0, up * -1f);
         }
 
         private void EmitCross(int matIdx, float x0, float y0, float z0, float x1, float y1, float z1)
