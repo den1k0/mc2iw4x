@@ -171,8 +171,11 @@ namespace Mc2Iw4x.Models
         public Vec3 OpenMove;   // World offset delta when pressed (buttons/plates)
         public bool InitiallyOpen;
         public bool IsIron;
+        public bool KeepSolidWhenOpen;
         public float HoldSeconds = 2.5f;
         public Vec3 PlateMin, PlateMax;
+        public Vec3 ClosedMin, ClosedMax;
+        public Vec3 OpenMin, OpenMax;
         public List<int> LinkedTargetIndices = new List<int>();
         public List<SurfAcc> Surfaces = new List<SurfAcc>();
         public List<ColBox> ColBoxes = new List<ColBox>();

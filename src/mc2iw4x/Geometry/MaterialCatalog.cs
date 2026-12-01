@@ -173,6 +173,7 @@ namespace Mc2Iw4x.Geometry
             if (IsAirLike(n) || n == "minecraft:barrier" || n == "minecraft:water" || n == "minecraft:lava") return false;
             if (n == "minecraft:snow" && bs.Layers < 8) return false;
             if (n == "minecraft:dirt_path") return false;
+            if ((n == "minecraft:piston" || n == "minecraft:sticky_piston") && bs.Extended) return false;
             if (n == "minecraft:barrel" && bs.Facing != "up" && bs.Facing != "down") return false;
             if (IsStairs(n) || IsWall(n) || IsFence(n) || IsDoor(n) || IsTrapdoor(n) || IsCarpet(n) || IsRail(n) || IsPaneOrBars(n) || IsBed(n) || IsSignOrBanner(n) || IsCrossPlant(n) || IsTorchOrSmall(n) || IsMicroBlock(n)) return false;
             if (IsSlab(n) && bs.Type != "double") return false;
