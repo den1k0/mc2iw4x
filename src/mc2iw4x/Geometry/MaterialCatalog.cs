@@ -228,6 +228,20 @@ namespace Mc2Iw4x.Geometry
                 for (int i = 0; i < src.Length; i += 4)
                     if (src[i + 3] > 0) src[i + 3] = alphaOverride;
             }
+            else if (isTransparent && alphaOverride == 0 && (pngName.EndsWith("_stained_glass") || pngName == "tinted_glass"))
+            {
+                // Linear-space alpha correction so stained glass (especially black_stained_glass)
+                // darkens bright skyboxes with the same perceptual opacity as Minecraft's sRGB blend
+                for (int i = 0; i < src.Length; i += 4)
+                {
+                    byte a = src[i + 3];
+                    if (a > 0 && a < 255)
+                    {
+                        double a0 = a / 255.0;
+                        src[i + 3] = (byte)Math.Max(1, Math.Min(254, (int)Math.Round(255.0 * (1.0 - Math.Pow(1.0 - a0, 2.2)))));
+                    }
+                }
+            }
             else if (!isTransparent)
             {
                 for (int i = 0; i < src.Length; i += 4)
@@ -299,10 +313,10 @@ namespace Mc2Iw4x.Geometry
             return id;
         }
 
-        public int RegisterChestPartMat(string key, string sheetName, bool isTop, int surfType)
+        public int RegisterChestPartMat(string key, string sheetName, bool isTop, int surfType, bool isFront = false)
         {
             if (_matByKey.TryGetValue(key, out int existing)) return existing;
-            byte[] dst = _texLoader.ExtractChestPart14x14(sheetName, isTop);
+            byte[] dst = _texLoader.ExtractChestPart14x14(sheetName, isTop, isFront);
             long sr = 0, sg = 0, sb = 0;
             for (int i = 0; i < dst.Length; i += 4) { sr += dst[i]; sg += dst[i + 1]; sb += dst[i + 2]; }
             byte[] up = MinecraftTextureLoader.NearestUpscale(dst, 14, 14, 128, 128);
@@ -464,6 +478,7 @@ namespace Mc2Iw4x.Geometry
             }
             if (n == "mangrove_propagule") { isTrans = true; isDouble = true; return (bs.Hanging && _texLoader.ContainsKey("mangrove_propagule_hanging")) ? "mangrove_propagule_hanging" : "mangrove_propagule"; }
             if (n == "tripwire") { isTrans = true; isDouble = true; return "tripwire"; }
+            if (n == "tripwire_hook") { isTrans = true; isDouble = true; return "tripwire_hook"; }
             if (n == "reinforced_deepslate") return (face == 0) ? "reinforced_deepslate_top" : (face == 1 ? "reinforced_deepslate_bottom" : "reinforced_deepslate_side");
             if (n == "ancient_debris") return (face <= 1) ? "ancient_debris_top" : "ancient_debris_side";
             if (n == "lodestone") return (face <= 1) ? "lodestone_top" : "lodestone_side";
@@ -542,7 +557,12 @@ namespace Mc2Iw4x.Geometry
                 if (n == "sugar_cane") { applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return "sugar_cane"; }
                 return _texLoader.ContainsKey(n) ? n : "crimson_fungus";
             }
-            if (n == "azalea" || n == "flowering_azalea") return (face == 0) ? (n + "_top") : (n + "_side");
+            if (n == "azalea" || n == "flowering_azalea")
+            {
+                if (face == 0) return n + "_top";
+                isTrans = true; isDouble = true;
+                return (face == 5 && _texLoader.ContainsKey("azalea_plant")) ? "azalea_plant" : (n + "_side");
+            }
             if (n == "sea_pickle") return "sea_pickle";
             if (n.EndsWith("_shulker_box") || n == "shulker_box") return _texLoader.ContainsKey(n) ? n : "shulker_box";
             if (n.EndsWith("_candle")) return _texLoader.ContainsKey(n) ? n : "candle";
@@ -574,14 +594,14 @@ namespace Mc2Iw4x.Geometry
             if (n == "lily_pad") { isTrans = true; isDouble = true; applyTint = true; tR = 54; tG = 148; tB = 72; return "lily_pad"; }
             if (n == "water") { isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 175; return "water_still"; }
 
-            if (n == "glass") { isTrans = true; isDouble = true; isGlossy = true; return "glass"; }
-            if (n == "glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return (face == 5 && _texLoader.ContainsKey("glass_pane_top")) ? "glass_pane_top" : "glass"; }
-            if (n == "tinted_glass") { isTrans = true; isDouble = true; isGlossy = true; alphaOverride = 200; return _texLoader.ContainsKey("tinted_glass") ? "tinted_glass" : "glass"; }
-            if (n == "white_stained_glass") { isTrans = true; isDouble = true; isGlossy = true; return "white_stained_glass"; }
-            if (n == "white_stained_glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return (face == 5 && _texLoader.ContainsKey("white_stained_glass_pane_top")) ? "white_stained_glass_pane_top" : "white_stained_glass"; }
+            if (n == "glass") { isTrans = true; isDouble = false; isGlossy = true; return "glass"; }
+            if (n == "glass_pane") { isTrans = true; isDouble = false; isGlossy = true; return (face == 5 && _texLoader.ContainsKey("glass_pane_top")) ? "glass_pane_top" : "glass"; }
+            if (n == "tinted_glass") { isTrans = true; isDouble = false; isGlossy = false; return _texLoader.ContainsKey("tinted_glass") ? "tinted_glass" : "glass"; }
+            if (n == "white_stained_glass") { isTrans = true; isDouble = false; isGlossy = false; return "white_stained_glass"; }
+            if (n == "white_stained_glass_pane") { isTrans = true; isDouble = false; isGlossy = false; return (face == 5 && _texLoader.ContainsKey("white_stained_glass_pane_top")) ? "white_stained_glass_pane_top" : "white_stained_glass"; }
             if (n.EndsWith("_stained_glass") || n.EndsWith("_stained_glass_pane"))
             {
-                isTrans = true; isDouble = true; isGlossy = true;
+                isTrans = true; isDouble = false; isGlossy = false;
                 if (face == 5 && n.EndsWith("_pane") && _texLoader.ContainsKey(n + "_top")) return n + "_top";
                 string gtex = n.EndsWith("_pane") ? n.Substring(0, n.Length - 5) : n;
                 return _texLoader.ContainsKey(gtex) ? gtex : "white_stained_glass";
@@ -715,7 +735,7 @@ namespace Mc2Iw4x.Geometry
                 }
                 return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
             }
-            if (n == "lectern") return (face == 0) ? "lectern_top" : "lectern_sides";
+            if (n == "lectern") return (face == 0) ? "lectern_top" : (face == 1 ? "oak_planks" : (face == 4 ? "lectern_front" : (face == 5 ? "lectern_base" : "lectern_sides")));
             if (n == "stonecutter") { if (face == 5) { isTrans = true; isDouble = true; return "stonecutter_saw"; } return (face == 0) ? "stonecutter_top" : (face == 1 ? "stonecutter_bottom" : "stonecutter_side"); }
             if (n == "grindstone") return (face == 0) ? "grindstone_round" : (face == 1 ? "grindstone_pivot" : "grindstone_side");
             if (n == "bell") return (face == 0) ? "bell_top" : (face == 1 ? "bell_bottom" : "bell_side");

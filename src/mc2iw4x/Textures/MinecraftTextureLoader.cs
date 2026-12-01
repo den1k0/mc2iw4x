@@ -188,11 +188,12 @@ namespace Mc2Iw4x.Textures
             }
         }
 
-        public byte[] ExtractChestPart14x14(string sheetName, bool isTop)
+        public byte[] ExtractChestPart14x14(string sheetName, bool isTop, bool isFront = false)
         {
             byte[] dst = new byte[14 * 14 * 4];
             if (_jarTextures.TryGetValue(sheetName, out byte[] raw))
             {
+                int col = isFront ? 42 : 14;
                 using (var ms = new MemoryStream(raw))
                 using (var bmp = new Bitmap(ms))
                 {
@@ -201,7 +202,7 @@ namespace Mc2Iw4x.Textures
                         {
                             Color c = isTop
                                 ? bmp.GetPixel(28 + x, 13 - y)
-                                : (y < 4 ? bmp.GetPixel(42 + x, 18 - y) : bmp.GetPixel(42 + x, 42 - (y - 4)));
+                                : (y < 5 ? bmp.GetPixel(col + x, 18 - y) : bmp.GetPixel(col + x, 41 - (y - 5)));
                             int di = (y * 14 + x) * 4;
                             dst[di] = c.R; dst[di + 1] = c.G; dst[di + 2] = c.B; dst[di + 3] = 255;
                         }
