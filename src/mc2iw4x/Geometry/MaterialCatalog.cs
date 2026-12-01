@@ -315,6 +315,36 @@ namespace Mc2Iw4x.Geometry
             return id;
         }
 
+        public int RegisterSubRectRotated90Mat(string key, string sheetKey, int rx, int ry, int rw, int rh, int surfType)
+        {
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] sub = _texLoader.ExtractSubRect(sheetKey, rx, ry, rw, rh);
+            // Rotate rw x rh -> rh x rw (90 deg CW) so horizontal strip becomes vertical strip along V
+            byte[] rot = new byte[rw * rh * 4];
+            for (int y = 0; y < rh; y++)
+                for (int x = 0; x < rw; x++)
+                {
+                    int nx = rh - 1 - y, ny = x;
+                    int si = (y * rw + x) * 4, di = (ny * rh + nx) * 4;
+                    rot[di] = sub[si]; rot[di + 1] = sub[si + 1]; rot[di + 2] = sub[si + 2]; rot[di + 3] = 255;
+                }
+            long sr = 0, sg = 0, sb = 0, cnt = Math.Max(1, rw * rh);
+            for (int i = 0; i < rot.Length; i += 4) { sr += rot[i]; sg += rot[i + 1]; sb += rot[i + 2]; }
+            byte[] up = MinecraftTextureLoader.NearestUpscale(rot, rh, rw, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = surfType,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
         public bool TryGetPaintingVariant(string variant, out PaintingVariantInfo info) =>
             _texLoader.PaintingVariants.TryGetValue(variant, out info);
 

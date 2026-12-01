@@ -71,6 +71,12 @@ namespace Mc2Iw4x.Models
         public int Facing; // 0=South(+Z_mc), 1=West(-X_mc), 2=North(-Z_mc), 3=East(+X_mc)
     }
 
+    public sealed class CommandBlockInfo
+    {
+        public int Mx, My, Mz;
+        public string Command;
+    }
+
     public sealed class SignData
     {
         public string[] FrontLines = new string[4];
@@ -135,6 +141,7 @@ namespace Mc2Iw4x.Models
         public Dictionary<int, BannerData> BannerDataMap { get; set; } = new Dictionary<int, BannerData>();
         public List<BlockDisplayEntity> BlockDisplays { get; set; } = new List<BlockDisplayEntity>();
         public List<PaintingEntity> Paintings { get; set; } = new List<PaintingEntity>();
+        public List<CommandBlockInfo> CommandBlocks { get; set; } = new List<CommandBlockInfo>();
         public List<NbtMarker> Markers { get; set; } = new List<NbtMarker>();
 
         public int BlockKey(int x, int y, int z) => (x * WY + y) * WZ + z;

@@ -79,6 +79,9 @@ namespace Mc2Iw4x.Iw4x
                 }
             };
 
+            // Parse command blocks (/effect give ... levitation, /damage, /particle) before copying FX!
+            ParseCommandBlocks(vol, mesher, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles);
+
             // 1. Copy GPU-outdoor-culled falling snow or rain FX shaders/assets from stock zone dumps if enabled
             if (cfg.EnableSnowFx)
             {
@@ -88,6 +91,13 @@ namespace Mc2Iw4x.Iw4x
             if (cfg.EnableRainFx)
             {
                 copyFxTree(underpassDump, new[] { "weather/rain_mp_underpass", "weather/rain_splash_lite_128x128" });
+            }
+            if (cmdParticles.Count > 0)
+            {
+                var derailFx = cmdParticles.Where(p => p.SrcZone == "mp_derail").Select(p => p.FxPath).Distinct().ToArray();
+                var underpassFx = cmdParticles.Where(p => p.SrcZone == "mp_underpass").Select(p => p.FxPath).Distinct().ToArray();
+                if (derailFx.Length > 0) copyFxTree(derailDump, derailFx);
+                if (underpassFx.Length > 0) copyFxTree(underpassDump, underpassFx);
             }
 
             // Copy world shaders/techsets from template zone dump
@@ -342,9 +352,9 @@ namespace Mc2Iw4x.Iw4x
 
             // 7. Write 3D block sounds, GSC scripts, Vision, Zone CSVs, and Arena
             var customSounds = WriteBlockSounds(cfg, mesh, modSrc);
-            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds);
+            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -1010,7 +1020,172 @@ namespace Mc2Iw4x.Iw4x
             return packedAliases;
         }
 
-        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds)
+        private sealed class CmdLevZone { public Vec3 Min, Max; public float LiftVel; public int DurationMs; }
+        private sealed class CmdDmgZone { public Vec3 Min, Max; public int Damage; }
+        private sealed class CmdParticleEmitter { public Vec3 Pos; public string FxKey, FxPath, SrcZone; public float LoopSec; }
+
+        private static bool TryMapParticle(string rawId, out string fxKey, out string fxPath, out string srcZone, out float loopSec)
+        {
+            fxKey = fxPath = srcZone = null; loopSec = 0f;
+            if (string.IsNullOrWhiteSpace(rawId)) return false;
+            int brace = rawId.IndexOf('{');
+            string p = (brace >= 0 ? rawId.Substring(0, brace) : rawId).Trim().ToLowerInvariant();
+            if (p.StartsWith("minecraft:")) p = p.Substring(10);
+            if (p == "block_marker" || p == "barrier") return false;
+
+            if (p.Contains("dripping_water") || p.Contains("falling_water") || p.Contains("dripstone_water"))
+            { fxKey = "cmd_drip"; fxPath = "misc/drips_fast"; srcZone = "mp_underpass"; loopSec = 0f; return true; }
+            if (p == "poof" || p == "cloud" || p.Contains("smoke") || p.Contains("dust_pillar") || p == "dust" || p == "explosion")
+            { fxKey = "cmd_smoke"; fxPath = "smoke/room_smoke_200"; srcZone = "mp_derail"; loopSec = 0f; return true; }
+            if (p == "snowflake" || p == "white_ash")
+            { fxKey = "cmd_snow"; fxPath = "snow/snow_spiral_runner"; srcZone = "mp_derail"; loopSec = 0f; return true; }
+            if (p == "ash" || p.Contains("spore") || p.Contains("leaves") || p == "mycelium" || p == "warped_spore" || p == "crimson_spore")
+            { fxKey = "cmd_motes"; fxPath = "snow/snow_spray_detail_oriented_runner"; srcZone = "mp_derail"; loopSec = 0f; return true; }
+            if (p.Contains("flame") || p.Contains("lava") || p == "campfire")
+            { fxKey = "cmd_embers"; fxPath = "fire/embers_burst"; srcZone = "mp_underpass"; loopSec = 2.2f; return true; }
+            if (p == "enchant" || p == "end_rod" || p.Contains("spark") || p == "crit" || p == "portal" || p == "witch" || p == "glow" || p == "scrape")
+            { fxKey = "cmd_spark"; fxPath = "misc/spark_death"; srcZone = "mp_underpass"; loopSec = 2.8f; return true; }
+            if (p.Contains("splash") || p.Contains("bubble") || p == "rain")
+            { fxKey = "cmd_splash"; fxPath = "water/river_splash_small"; srcZone = "mp_underpass"; loopSec = 0f; return true; }
+            return false;
+        }
+
+        public static void DetectRequiredParticleZones(MinecraftWorldVolume vol, out bool needDerail, out bool needUnderpass)
+        {
+            needDerail = false; needUnderpass = false;
+            if (vol?.CommandBlocks == null) return;
+            foreach (var cb in vol.CommandBlocks)
+            {
+                var m = Regex.Match(cb.Command, @"(?:^|[\s/])particle\s+([^\s]+)", RegexOptions.IgnoreCase);
+                if (!m.Success) continue;
+                if (TryMapParticle(m.Groups[1].Value, out _, out _, out string srcZone, out _))
+                {
+                    if (srcZone == "mp_derail") needDerail = true;
+                    else if (srcZone == "mp_underpass") needUnderpass = true;
+                }
+            }
+        }
+
+        private static float ParseRelCoord(string tok, float baseVal)
+        {
+            tok = tok.Trim();
+            if (tok == "~") return baseVal;
+            if (tok.StartsWith("~") && float.TryParse(tok.Substring(1), NumberStyles.Float, Inv, out float off))
+                return baseVal + off;
+            if (float.TryParse(tok, NumberStyles.Float, Inv, out float abs))
+                return abs;
+            return baseVal;
+        }
+
+        private static void ParseCommandBlocks(MinecraftWorldVolume vol, WorldMesher mesher,
+            out List<CmdLevZone> levZones, out List<CmdDmgZone> dmgZones, out List<CmdParticleEmitter> particles)
+        {
+            levZones = new List<CmdLevZone>();
+            dmgZones = new List<CmdDmgZone>();
+            particles = new List<CmdParticleEmitter>();
+            if (vol?.CommandBlocks == null || vol.CommandBlocks.Count == 0) return;
+
+            foreach (var cb in vol.CommandBlocks)
+            {
+                string cmd = cb.Command.Trim();
+                if (cmd.StartsWith("/")) cmd = cmd.Substring(1).Trim();
+                float ax = cb.Mx, ay = cb.My, az = cb.Mz;
+
+                // Apply any 'positioned ~ox ~oy ~oz' offsets in execute chains
+                foreach (Match pm in Regex.Matches(cmd, @"\bpositioned\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)", RegexOptions.IgnoreCase))
+                {
+                    ax = ParseRelCoord(pm.Groups[1].Value, ax);
+                    ay = ParseRelCoord(pm.Groups[2].Value, ay);
+                    az = ParseRelCoord(pm.Groups[3].Value, az);
+                }
+
+                // 1. /effect give ... levitation [duration] [amplifier]
+                var mLev = Regex.Match(cmd, @"\beffect\s+give\s+\S+\s+(?:minecraft:)?levitation(?:\s+(\d+))?(?:\s+(\d+))?", RegexOptions.IgnoreCase);
+                if (mLev.Success)
+                {
+                    int durSec = mLev.Groups[1].Success ? Math.Max(1, int.Parse(mLev.Groups[1].Value)) : 1;
+                    int amp = mLev.Groups[2].Success ? int.Parse(mLev.Groups[2].Value) : 4;
+                    float dx = 0f, dy = 2f, dz = 0f;
+                    var mSel = Regex.Match(cmd, @"\[([^\]]+)\]");
+                    if (mSel.Success)
+                    {
+                        string sel = mSel.Groups[1].Value;
+                        var mdx = Regex.Match(sel, @"\bdx\s*=\s*([-0-9.]+)"); if (mdx.Success) dx = float.Parse(mdx.Groups[1].Value, Inv);
+                        var mdy = Regex.Match(sel, @"\bdy\s*=\s*([-0-9.]+)"); if (mdy.Success) dy = float.Parse(mdy.Groups[1].Value, Inv);
+                        var mdz = Regex.Match(sel, @"\bdz\s*=\s*([-0-9.]+)"); if (mdz.Success) dz = float.Parse(mdz.Groups[1].Value, Inv);
+                        var mDist = Regex.Match(sel, @"\bdistance\s*=\s*\.\.([0-9.]+)");
+                        if (mDist.Success && !mdx.Success)
+                        {
+                            float r = Math.Min(6f, float.Parse(mDist.Groups[1].Value, Inv));
+                            ax -= r; az -= r; dx = r * 2f; dy = Math.Max(2f, r); dz = r * 2f;
+                        }
+                    }
+                    float wx0 = Math.Min(mesher.MxToWx(ax), mesher.MxToWx(ax + dx + 1f)) - 14f;
+                    float wx1 = Math.Max(mesher.MxToWx(ax), mesher.MxToWx(ax + dx + 1f)) + 14f;
+                    float wy0 = Math.Min(mesher.MzToWy(az), mesher.MzToWy(az + dz + 1f)) - 14f;
+                    float wy1 = Math.Max(mesher.MzToWy(az), mesher.MzToWy(az + dz + 1f)) + 14f;
+                    float wz0 = mesher.MyToWz(ay) - 18f;
+                    float wz1 = mesher.MyToWz(ay + dy + 1f) + 12f;
+                    float liftVel = Math.Min(420f, 165f + amp * 30f);
+                    levZones.Add(new CmdLevZone { Min = new Vec3(wx0, wy0, wz0), Max = new Vec3(wx1, wy1, wz1), LiftVel = liftVel, DurationMs = Math.Min(4000, durSec * 750) });
+                    continue;
+                }
+
+                // 2. /damage ... <amount> with [dx=,dy=,dz=] selector (e.g. acid pools, void kill floor)
+                var mDmg = Regex.Match(cmd, @"\bdamage\s+\S+\s+([0-9.]+)", RegexOptions.IgnoreCase);
+                if (mDmg.Success)
+                {
+                    var mSel = Regex.Match(cmd, @"\[([^\]]+)\]");
+                    if (mSel.Success)
+                    {
+                        string sel = mSel.Groups[1].Value;
+                        var mdx = Regex.Match(sel, @"\bdx\s*=\s*([-0-9.]+)");
+                        var mdy = Regex.Match(sel, @"\bdy\s*=\s*([-0-9.]+)");
+                        var mdz = Regex.Match(sel, @"\bdz\s*=\s*([-0-9.]+)");
+                        if (mdx.Success && mdy.Success && mdz.Success)
+                        {
+                            float dx = float.Parse(mdx.Groups[1].Value, Inv);
+                            float dy = float.Parse(mdy.Groups[1].Value, Inv);
+                            float dz = float.Parse(mdz.Groups[1].Value, Inv);
+                            float rawDmg = float.Parse(mDmg.Groups[1].Value, Inv);
+                            int iwDmg = (rawDmg >= 15f) ? 100 : Math.Max(8, (int)Math.Round(rawDmg * 10f));
+                            float wx0 = Math.Min(mesher.MxToWx(ax), mesher.MxToWx(ax + dx + 1f));
+                            float wx1 = Math.Max(mesher.MxToWx(ax), mesher.MxToWx(ax + dx + 1f));
+                            float wy0 = Math.Min(mesher.MzToWy(az), mesher.MzToWy(az + dz + 1f));
+                            float wy1 = Math.Max(mesher.MzToWy(az), mesher.MzToWy(az + dz + 1f));
+                            float wz0 = mesher.MyToWz(ay) - 18f;
+                            float wz1 = mesher.MyToWz(ay + dy + 1f) + 10f;
+                            dmgZones.Add(new CmdDmgZone { Min = new Vec3(wx0, wy0, wz0), Max = new Vec3(wx1, wy1, wz1), Damage = iwDmg });
+                        }
+                    }
+                    continue;
+                }
+
+                // 3. /particle <id> <x> <y> <z> ...
+                var mPart = Regex.Match(cmd, @"\bparticle\s+([^\s]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)", RegexOptions.IgnoreCase);
+                if (mPart.Success && particles.Count < 28)
+                {
+                    if (TryMapParticle(mPart.Groups[1].Value, out string fxKey, out string fxPath, out string srcZone, out float loopSec))
+                    {
+                        float px = ParseRelCoord(mPart.Groups[2].Value, ax);
+                        float py = ParseRelCoord(mPart.Groups[3].Value, ay);
+                        float pz = ParseRelCoord(mPart.Groups[4].Value, az);
+                        // Keep emitters within map volume bounds (ignore absolute coords from another world)
+                        if (px < -8 || px > vol.WX + 8 || py < -8 || py > vol.WY + 16 || pz < -8 || pz > vol.WZ + 8) continue;
+                        Vec3 wPos = new Vec3(mesher.MxToWx(px + 0.5f), mesher.MzToWy(pz + 0.5f), mesher.MyToWz(py + 0.5f));
+                        bool dup = false;
+                        foreach (var ex in particles)
+                        {
+                            if (ex.FxKey == fxKey && (ex.Pos - wPos).Length() < 90f) { dup = true; break; }
+                        }
+                        if (!dup)
+                            particles.Add(new CmdParticleEmitter { Pos = wPos, FxKey = fxKey, FxPath = fxPath, SrcZone = srcZone, LoopSec = loopSec });
+                    }
+                }
+            }
+        }
+
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleEmitter> cmdParticles)
         {
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
@@ -1168,6 +1343,88 @@ namespace Mc2Iw4x.Iw4x
                 }
                 lavaFunc.AppendLine("}");
             }
+            string levThreadLine = (cmdLevZones != null && cmdLevZones.Count > 0) ? "    thread levitationMonitor();\n" : "";
+            string dmgThreadLine = (cmdDmgZones != null && cmdDmgZones.Count > 0) ? "    thread cmdDamageMonitor();\n" : "";
+            if (cmdLevZones != null && cmdLevZones.Count > 0)
+            {
+                lavaFunc.AppendLine("\nlevitationMonitor()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    zones = [];");
+                for (int i = 0; i < cmdLevZones.Count; i++)
+                {
+                    var z = cmdLevZones[i];
+                    lavaFunc.AppendLine(string.Format(Inv,
+                        "    zones[{0}] = spawnStruct(); zones[{0}].mn = ({1:F1}, {2:F1}, {3:F1}); zones[{0}].mx = ({4:F1}, {5:F1}, {6:F1}); zones[{0}].vel = {7:F1}; zones[{0}].dur = {8};",
+                        i, z.Min.X, z.Min.Y, z.Min.Z, z.Max.X, z.Max.Y, z.Max.Z, z.LiftVel, z.DurationMs));
+                }
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        wait 0.05;");
+                lavaFunc.AppendLine("        if ( !isDefined( level.players ) ) continue;");
+                lavaFunc.AppendLine("        now = getTime();");
+                lavaFunc.AppendLine("        foreach ( p in level.players )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( !isDefined( p ) || !isAlive( p ) ) continue;");
+                lavaFunc.AppendLine("            if ( isDefined( p.sessionstate ) && p.sessionstate != \"playing\" ) continue;");
+                lavaFunc.AppendLine("            o = p.origin;");
+                lavaFunc.AppendLine("            for ( i = 0; i < zones.size; i++ )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                z = zones[i];");
+                lavaFunc.AppendLine("                if ( o[0] >= z.mn[0] && o[0] <= z.mx[0] && o[1] >= z.mn[1] && o[1] <= z.mx[1] && o[2] >= z.mn[2] && o[2] <= z.mx[2] )");
+                lavaFunc.AppendLine("                {");
+                lavaFunc.AppendLine("                    p.mcLevUntil = now + z.dur;");
+                lavaFunc.AppendLine("                    p.mcLevVel = z.vel;");
+                lavaFunc.AppendLine("                    break;");
+                lavaFunc.AppendLine("                }");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("            if ( isDefined( p.mcLevUntil ) && now < p.mcLevUntil )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                v = p getVelocity();");
+                lavaFunc.AppendLine("                uz = p.mcLevVel;");
+                lavaFunc.AppendLine("                if ( v[2] > uz ) uz = v[2];");
+                lavaFunc.AppendLine("                p setVelocity( (v[0] * 0.96, v[1] * 0.96, uz) );");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+            }
+            if (cmdDmgZones != null && cmdDmgZones.Count > 0)
+            {
+                lavaFunc.AppendLine("\ncmdDamageMonitor()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    zones = [];");
+                for (int i = 0; i < cmdDmgZones.Count; i++)
+                {
+                    var z = cmdDmgZones[i];
+                    lavaFunc.AppendLine(string.Format(Inv,
+                        "    zones[{0}] = spawnStruct(); zones[{0}].mn = ({1:F1}, {2:F1}, {3:F1}); zones[{0}].mx = ({4:F1}, {5:F1}, {6:F1}); zones[{0}].dmg = {7};",
+                        i, z.Min.X, z.Min.Y, z.Min.Z, z.Max.X, z.Max.Y, z.Max.Z, z.Damage));
+                }
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        wait 0.25;");
+                lavaFunc.AppendLine("        if ( !isDefined( level.players ) ) continue;");
+                lavaFunc.AppendLine("        foreach ( p in level.players )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( !isDefined( p ) || !isAlive( p ) ) continue;");
+                lavaFunc.AppendLine("            if ( isDefined( p.sessionstate ) && p.sessionstate != \"playing\" ) continue;");
+                lavaFunc.AppendLine("            o = p.origin;");
+                lavaFunc.AppendLine("            for ( i = 0; i < zones.size; i++ )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                z = zones[i];");
+                lavaFunc.AppendLine("                if ( o[0] >= z.mn[0] && o[0] <= z.mx[0] && o[1] >= z.mn[1] && o[1] <= z.mx[1] && o[2] >= z.mn[2] && o[2] <= z.mx[2] )");
+                lavaFunc.AppendLine("                {");
+                lavaFunc.AppendLine("                    if ( isDefined( level.callbackPlayerDamage ) )");
+                lavaFunc.AppendLine("                        p thread [[ level.callbackPlayerDamage ]]( p, p, z.dmg, 0, \"MOD_TRIGGER_HURT\", \"none\", o, (0, 0, 1), \"none\", 0 );");
+                lavaFunc.AppendLine("                    else");
+                lavaFunc.AppendLine("                        p finishPlayerDamage( p, p, z.dmg, 0, \"MOD_TRIGGER_HURT\", \"none\", o, (0, 0, 1), \"none\", 0, 0 );");
+                lavaFunc.AppendLine("                    break;");
+                lavaFunc.AppendLine("                }");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+            }
 
             int compassRange = (int)Math.Max(1800, Math.Max(vol.WX, vol.WZ) * cfg.BlockScale * 1.05f);
             string mapGsc = $@"main()
@@ -1179,7 +1436,7 @@ namespace Mc2Iw4x.Iw4x
     maps\mp\_load::main();
 
     maps\mp\_compass::setupMiniMap(""compass_map_{mapName}"");
-{ambientLine}{lavaThreadLine}{waterThreadLine}{soundThreadLine}
+{ambientLine}{lavaThreadLine}{waterThreadLine}{soundThreadLine}{levThreadLine}{dmgThreadLine}
     game[""attackers""] = ""axis"";
     game[""defenders""] = ""allies"";
 
@@ -1190,13 +1447,41 @@ namespace Mc2Iw4x.Iw4x
     setdvar(""compassmaxrange"", ""{compassRange}"");
 }}
 {lavaFunc}";
-            string fxGsc;
+            var fxLoad = new StringBuilder();
+            var fxBody = new StringBuilder();
+            var csvFxSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (cfg.EnableSnowFx)
-                fxGsc = "main()\n{\n    level._effect[\"snow_light\"] = loadfx(\"snow/snow_light_mp_subbase\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
-            else if (cfg.EnableRainFx)
-                fxGsc = "main()\n{\n    level._effect[\"rain_fall\"]   = loadfx(\"weather/rain_mp_underpass\");\n    level._effect[\"rain_splash\"] = loadfx(\"weather/rain_splash_lite_128x128\");\n    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + weatherSpots + "}\n";
-            else
-                fxGsc = "main()\n{\n}\n";
+            {
+                fxLoad.AppendLine("    level._effect[\"snow_light\"] = loadfx(\"snow/snow_light_mp_subbase\");");
+                csvFxSet.Add("snow/snow_light_mp_subbase");
+            }
+            if (cfg.EnableRainFx)
+            {
+                fxLoad.AppendLine("    level._effect[\"rain_fall\"]   = loadfx(\"weather/rain_mp_underpass\");");
+                fxLoad.AppendLine("    level._effect[\"rain_splash\"] = loadfx(\"weather/rain_splash_lite_128x128\");");
+                csvFxSet.Add("weather/rain_mp_underpass");
+                csvFxSet.Add("weather/rain_splash_lite_128x128");
+            }
+            if (weatherSpots.Length > 0) fxBody.Append(weatherSpots);
+            if (cmdParticles != null && cmdParticles.Count > 0)
+            {
+                var loadedKeys = new HashSet<string>();
+                foreach (var cp in cmdParticles)
+                {
+                    if (loadedKeys.Add(cp.FxKey))
+                    {
+                        fxLoad.AppendLine($"    level._effect[\"{cp.FxKey}\"] = loadfx(\"{cp.FxPath}\");");
+                        csvFxSet.Add(cp.FxPath);
+                    }
+                    if (cp.LoopSec > 0.1f)
+                        fxBody.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"{0}\"], {1:F1}, ({2:F1}, {3:F1}, {4:F1}) );", cp.FxKey, cp.LoopSec, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
+                    else
+                        fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
+                }
+            }
+            string fxGsc = (fxBody.Length > 0)
+                ? "main()\n{\n" + fxLoad + "    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + fxBody + "}\n"
+                : "main()\n{\n}\n";
 
             string artGsc = cfg.EnableFog
                 ? string.Format(Inv, "main()\n{{\n    level.tweakfile = true;\n    setExpFog({0}, {1}, {2:F2}, {3:F2}, {4:F2}, {5:F2}, 0);\n}}\n", cfg.FogStart, cfg.FogHalfDist, cfg.FogR, cfg.FogG, cfg.FogB, cfg.FogMaxOpacity)
@@ -1222,15 +1507,8 @@ namespace Mc2Iw4x.Iw4x
             csv.AppendLine($"rawfile,maps/createart/{mapName}_art.gsc");
             csv.AppendLine($"rawfile,vision/{mapName}.vision");
             csv.AppendLine($"material,compass_map_{mapName}");
-            if (cfg.EnableSnowFx)
-            {
-                csv.AppendLine("fx,snow/snow_light_mp_subbase");
-            }
-            if (cfg.EnableRainFx)
-            {
-                csv.AppendLine("fx,weather/rain_mp_underpass");
-                csv.AppendLine("fx,weather/rain_splash_lite_128x128");
-            }
+            foreach (var fxPath in csvFxSet)
+                csv.AppendLine("fx," + fxPath);
             if (customSounds != null)
                 foreach (var sa in customSounds) csv.AppendLine("sound," + sa);
             csv.AppendLine("techset,wc_l_hsm_r0c0s0.3x");

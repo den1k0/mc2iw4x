@@ -299,6 +299,12 @@ namespace Mc2Iw4x.Nbt
                             if (bdata.Patterns.Count > 0)
                                 vol.BannerDataMap[vol.BlockKey(gx, gy, gz)] = bdata;
                         }
+                        if (bnbt.ContainsKey("Command") && bnbt["Command"] != null)
+                        {
+                            string cmd = bnbt["Command"].ToString().Trim();
+                            if (!string.IsNullOrEmpty(cmd))
+                                vol.CommandBlocks.Add(new CommandBlockInfo { Mx = gx, My = gy, Mz = gz, Command = cmd });
+                        }
                     }
                 }
 
@@ -378,7 +384,7 @@ namespace Mc2Iw4x.Nbt
                 }
             }
 
-            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.Paintings.Count} paintings, {vol.Markers.Count} markers)");
+            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.Paintings.Count} paintings, {vol.CommandBlocks.Count} cmd_blocks, {vol.Markers.Count} markers)");
             return vol;
         }
     }

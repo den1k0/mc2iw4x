@@ -1978,18 +1978,20 @@ namespace Mc2Iw4x.Geometry
                         int mFace = _cat.GetFaceMat(bd.State, 0, false);
                         int mBack = _cat.RegisterMinecraftMat("piston_top", "piston_top", false, false, false, 21, 255, 255, 255, false, 0, null, false);
                         int mRim  = _cat.RegisterSubRectMat("piston_head_rim", "piston_side", 0, 0, 16, 4, 21);
-                        int[] fAllRim = { mRim, mRim, mRim, mRim, mRim, mRim };
+                        // Rotate the 16x4 piston_side wood strip 90 deg so the 16px wood grain runs ALONG the shaft!
+                        int mArm  = _cat.RegisterSubRectRotated90Mat("piston_arm_wood", "piston_side", 0, 0, 16, 4, 21);
+                        int[] fAllArm = { mArm, mArm, mArm, mArm, mArm, mArm };
                         string fc = string.IsNullOrEmpty(bd.State.Facing) ? "up" : bd.State.Facing;
                         Vec3 hOrient = (fc == "up") ? dirY : (fc == "down" ? dirY * -1f : (fc == "east" ? dirX : (fc == "west" ? dirX * -1f : (fc == "north" ? dirZ * -1f : dirZ))));
                         float pth = 0.25f, r0 = 0.375f, r1 = 0.625f;
                         int[] fPlate = { mRim, mRim, mRim, mRim, mRim, mRim };
-                        // Exact template_piston_head.json: 4px wooden head plate + 16px shaft extending 4px (-0.25) into piston_inner!
-                        if (fc == "up")         { fPlate[0] = mFace; fPlate[1] = mBack; emitLocalBox(0, 1 - pth, 0, 1, 1, 1, fPlate, hOrient); emitLocalBox(r0, -0.25f, r0, r1, 1 - pth, r1, fAllRim, hOrient); }
-                        else if (fc == "down")  { fPlate[1] = mFace; fPlate[0] = mBack; emitLocalBox(0, 0, 0, 1, pth, 1, fPlate, hOrient);     emitLocalBox(r0, pth, r0, r1, 1.25f, r1, fAllRim, hOrient); }
-                        else if (fc == "east")  { fPlate[2] = mFace; fPlate[3] = mBack; emitLocalBox(1 - pth, 0, 0, 1, 1, 1, fPlate, hOrient); emitLocalBox(-0.25f, r0, r0, 1 - pth, r1, r1, fAllRim, hOrient); }
-                        else if (fc == "west")  { fPlate[3] = mFace; fPlate[2] = mBack; emitLocalBox(0, 0, 0, pth, 1, 1, fPlate, hOrient);     emitLocalBox(pth, r0, r0, 1.25f, r1, r1, fAllRim, hOrient); }
-                        else if (fc == "north") { fPlate[4] = mFace; fPlate[5] = mBack; emitLocalBox(0, 0, 0, 1, 1, pth, fPlate, hOrient);     emitLocalBox(r0, r0, pth, r1, r1, 1.25f, fAllRim, hOrient); }
-                        else                    { fPlate[5] = mFace; fPlate[4] = mBack; emitLocalBox(0, 0, 1 - pth, 1, 1, 1, fPlate, hOrient); emitLocalBox(r0, r0, -0.25f, r1, r1, 1 - pth, fAllRim, hOrient); }
+                        // Exact template_piston_head.json: 4px wooden head plate + 16px wooden shaft extending 4px (-0.25) into piston_inner!
+                        if (fc == "up")         { fPlate[0] = mFace; fPlate[1] = mBack; emitLocalBox(0, 1 - pth, 0, 1, 1, 1, fPlate, hOrient); emitLocalBox(r0, -0.25f, r0, r1, 1 - pth, r1, fAllArm, hOrient); }
+                        else if (fc == "down")  { fPlate[1] = mFace; fPlate[0] = mBack; emitLocalBox(0, 0, 0, 1, pth, 1, fPlate, hOrient);     emitLocalBox(r0, pth, r0, r1, 1.25f, r1, fAllArm, hOrient); }
+                        else if (fc == "east")  { fPlate[2] = mFace; fPlate[3] = mBack; emitLocalBox(1 - pth, 0, 0, 1, 1, 1, fPlate, hOrient); emitLocalBox(-0.25f, r0, r0, 1 - pth, r1, r1, fAllArm, hOrient); }
+                        else if (fc == "west")  { fPlate[3] = mFace; fPlate[2] = mBack; emitLocalBox(0, 0, 0, pth, 1, 1, fPlate, hOrient);     emitLocalBox(pth, r0, r0, 1.25f, r1, r1, fAllArm, hOrient); }
+                        else if (fc == "north") { fPlate[4] = mFace; fPlate[5] = mBack; emitLocalBox(0, 0, 0, 1, 1, pth, fPlate, hOrient);     emitLocalBox(r0, r0, pth, r1, r1, 1.25f, fAllArm, hOrient); }
+                        else                    { fPlate[5] = mFace; fPlate[4] = mBack; emitLocalBox(0, 0, 1 - pth, 1, 1, 1, fPlate, hOrient); emitLocalBox(r0, r0, -0.25f, r1, r1, 1 - pth, fAllArm, hOrient); }
                     }
                     else if ((bdn == "minecraft:piston" || bdn == "minecraft:sticky_piston") && bd.State.Extended)
                     {
@@ -2019,7 +2021,7 @@ namespace Mc2Iw4x.Geometry
                 }
             }
 
-            // 2c. Waterlogged block fluid overlay (Z-fight-free & clips cleanly around solid stair/slab geometry!)
+            // 2c. Waterlogged block fluid overlay (Z-fight-free, exact quadrant stair-wall check, seamless height-step walls!)
             {
                 _curEmissive = false;
                 var waterState = new BlockState { Name = "minecraft:water", Level = 0 };
@@ -2030,8 +2032,17 @@ namespace Mc2Iw4x.Geometry
                     var wb = world[wx2, wy2, wz2];
                     return wb.Name == "minecraft:water" || wb.Waterlogged;
                 };
+                Func<int, int, int, float> waterHeightAt = (wx2, wy2, wz2) =>
+                {
+                    if (wx2 < 0 || wx2 >= WX || wy2 < 0 || wy2 >= WY || wz2 < 0 || wz2 >= WZ) return -1f;
+                    var wb = world[wx2, wy2, wz2];
+                    if (wb.Name != "minecraft:water" && !wb.Waterlogged) return -1f;
+                    if (hasWaterAt(wx2, wy2 + 1, wz2) || (wb.Name == "minecraft:water" && (wb.Level & 8) != 0)) return _s;
+                    if (wb.Name == "minecraft:water") return _s * Math.Max(0.14f, (8.0f - (wb.Level & 7)) / 9.0f);
+                    return _s * (8.0f / 9.0f);
+                };
                 int dxE = _cfg.MirrorX ? -1 : 1;
-                const float wEps = 0.18f;
+                const float wEps = 0.14f;
                 for (int x = 0; x < WX; x++)
                     for (int y = 0; y < WY; y++)
                         for (int z = 0; z < WZ; z++)
@@ -2050,46 +2061,57 @@ namespace Mc2Iw4x.Geometry
                             bool isSlab = MaterialCatalog.IsSlab(bn);
                             bool isStair = MaterialCatalog.IsStairs(bn);
                             bool isTopHalf = (isSlab && bs.Type == "top") || (isStair && bs.Half == "top");
-                            float wZBot = (isSlab && !isTopHalf) || (isStair && !isTopHalf) ? (zm + 0.06f) : z0;
-                            float wZTop = (isSlab && isTopHalf) ? (zm - 0.06f) : (z0 + wh);
+                            float wZBot = (isSlab && !isTopHalf) || (isStair && !isTopHalf) ? (zm + 0.05f) : z0;
+                            float wZTop = (isSlab && isTopHalf) ? (zm - 0.05f) : (z0 + wh);
                             if (wZTop <= wZBot + 0.1f) continue;
 
                             bool solidPX = false, solidNX = false, solidPY = false, solidNY = false;
                             if (isStair)
                             {
-                                // Stair's back face (+ corner walls for inner stairs) is a full solid stone/wood wall — never draw water on it!
+                                // Exact 4-quadrant check matching Pass 1 stair geometry so outer_left/outer_right stay open!
+                                bool qNE = false, qNW = false, qSE = false, qSW = false;
+                                string sh = bs.Shape ?? "straight";
                                 string fc = bs.Facing ?? "north";
-                                if (fc == "east") solidPX = true;
-                                else if (fc == "west") solidNX = true;
-                                else if (fc == "north") solidPY = true;
-                                else if (fc == "south") solidNY = true;
-                                if (bs.Shape == "inner_left" || bs.Shape == "inner_right")
-                                {
-                                    bool isL = (bs.Shape == "inner_left");
-                                    if (fc == "north") { if (isL) solidNX = true; else solidPX = true; }
-                                    else if (fc == "south") { if (isL) solidPX = true; else solidNX = true; }
-                                    else if (fc == "east") { if (isL) solidPY = true; else solidNY = true; }
-                                    else if (fc == "west") { if (isL) solidNY = true; else solidPY = true; }
-                                }
+                                if (fc == "north") { qNE = true; qNW = true; if (sh == "outer_left") qNE = false; else if (sh == "outer_right") qNW = false; else if (sh == "inner_left") qSW = true; else if (sh == "inner_right") qSE = true; }
+                                else if (fc == "south") { qSE = true; qSW = true; if (sh == "outer_left") qSW = false; else if (sh == "outer_right") qSE = false; else if (sh == "inner_left") qNE = true; else if (sh == "inner_right") qNW = true; }
+                                else if (fc == "east") { qNE = true; qSE = true; if (sh == "outer_left") qSE = false; else if (sh == "outer_right") qNE = false; else if (sh == "inner_left") qNW = true; else if (sh == "inner_right") qSW = true; }
+                                else { qNW = true; qSW = true; if (sh == "outer_left") qNW = false; else if (sh == "outer_right") qSW = false; else if (sh == "inner_left") qSE = true; else if (sh == "inner_right") qNE = true; }
+                                solidPX = qNE && qSE;
+                                solidNX = qNW && qSW;
+                                solidPY = qNE && qNW;
+                                solidNY = qSE && qSW;
                             }
 
-                            bool wPX = hasWaterAt(x + dxE, y, z), wNX = hasWaterAt(x - dxE, y, z);
-                            bool wPY = hasWaterAt(x, y, z - 1),   wNY = hasWaterAt(x, y, z + 1);
-                            float ix0 = (wNX && !solidNX) ? x0 : (x0 + wEps);
-                            float ix1 = (wPX && !solidPX) ? x1 : (x1 - wEps);
-                            float iy0 = (wNY && !solidNY) ? y0 : (y0 + wEps);
-                            float iy1 = (wPY && !solidPY) ? y1 : (y1 - wEps);
+                            float hPX = waterHeightAt(x + dxE, y, z), hNX = waterHeightAt(x - dxE, y, z);
+                            float hPY = waterHeightAt(x, y, z - 1),   hNY = waterHeightAt(x, y, z + 1);
+                            bool wPX = hPX >= 0f, wNX = hNX >= 0f, wPY = hPY >= 0f, wNY = hNY >= 0f;
+
+                            // Never inset edges that touch adjacent water/waterlogged blocks (unless genuinely blocked by full stair wall)
+                            float ix0 = wNX ? x0 : (solidNX ? x0 + wEps : x0);
+                            float ix1 = wPX ? x1 : (solidPX ? x1 - wEps : x1);
+                            float iy0 = wNY ? y0 : (solidNY ? y0 + wEps : y0);
+                            float iy1 = wPY ? y1 : (solidPY ? y1 - wEps : y1);
 
                             if (!waterAbove && !(isSlab && isTopHalf) && !(isStair && isTopHalf))
                                 EmitQuad(mWater, new Vec3(ix0, iy0, wZTop), new Vec3(ix1, iy0, wZTop), new Vec3(ix1, iy1, wZTop), new Vec3(ix0, iy1, wZTop), new Vec3(0, 0, 1));
-                            if (!solidPX && x + dxE >= 0 && x + dxE < WX && !wPX && !IsBlockOpaqueAt(world, WX, WY, WZ, x + dxE, y, z))
-                                EmitQuad(mWater, new Vec3(ix1, iy0, wZBot), new Vec3(ix1, iy1, wZBot), new Vec3(ix1, iy1, wZTop), new Vec3(ix1, iy0, wZTop), new Vec3(1, 0, 0));
-                            if (!solidNX && x - dxE >= 0 && x - dxE < WX && !wNX && !IsBlockOpaqueAt(world, WX, WY, WZ, x - dxE, y, z))
-                                EmitQuad(mWater, new Vec3(ix0, iy1, wZBot), new Vec3(ix0, iy0, wZBot), new Vec3(ix0, iy0, wZTop), new Vec3(ix0, iy1, wZTop), new Vec3(-1, 0, 0));
-                            if (!solidPY && z - 1 >= 0 && !wPY && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z - 1))
-                                EmitQuad(mWater, new Vec3(ix1, iy1, wZBot), new Vec3(ix0, iy1, wZBot), new Vec3(ix0, iy1, wZTop), new Vec3(ix1, iy1, wZTop), new Vec3(0, 1, 0));
-                            if (!solidNY && z + 1 < WZ && !wNY && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
-                                EmitQuad(mWater, new Vec3(ix0, iy0, wZBot), new Vec3(ix1, iy0, wZBot), new Vec3(ix1, iy0, wZTop), new Vec3(ix0, iy0, wZTop), new Vec3(0, -1, 0));
+
+                            // Side faces: emit whenever open to non-opaque neighbor AND neighbor water height < our top (closes step gaps!)
+                            Action<bool, int, int, int, float, Vec3, Vec3, Vec3> emitWlSide = (isSolidSide, nx, ny, nz, nbH, p0, p1, norm) =>
+                            {
+                                if (isSolidSide) return;
+                                if (nx < 0 || nx >= WX || ny < 0 || ny >= WY || nz < 0 || nz >= WZ) return;
+                                if (IsBlockOpaqueAt(world, WX, WY, WZ, nx, ny, nz)) return;
+                                float zLow = (nbH >= 0f) ? Math.Max(wZBot, z0 + nbH) : wZBot;
+                                if (zLow >= wZTop - 0.05f) return;
+                                // Inset slightly only when exposed to air (not stepping onto adjacent water)
+                                Vec3 offV = (nbH < 0f) ? (norm * -wEps) : new Vec3(0, 0, 0);
+                                EmitQuad(mWater, new Vec3(p0.X + offV.X, p0.Y + offV.Y, zLow), new Vec3(p1.X + offV.X, p1.Y + offV.Y, zLow),
+                                    new Vec3(p1.X + offV.X, p1.Y + offV.Y, wZTop), new Vec3(p0.X + offV.X, p0.Y + offV.Y, wZTop), norm);
+                            };
+                            emitWlSide(solidPX, x + dxE, y, z, hPX, new Vec3(ix1, iy0, 0), new Vec3(ix1, iy1, 0), new Vec3(1, 0, 0));
+                            emitWlSide(solidNX, x - dxE, y, z, hNX, new Vec3(ix0, iy1, 0), new Vec3(ix0, iy0, 0), new Vec3(-1, 0, 0));
+                            emitWlSide(solidPY, x, y, z - 1,   hPY, new Vec3(ix1, iy1, 0), new Vec3(ix0, iy1, 0), new Vec3(0, 1, 0));
+                            emitWlSide(solidNY, x, y, z + 1,   hNY, new Vec3(ix0, iy0, 0), new Vec3(ix1, iy0, 0), new Vec3(0, -1, 0));
                         }
             }
 
