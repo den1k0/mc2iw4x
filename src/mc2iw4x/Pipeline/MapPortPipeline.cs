@@ -92,24 +92,13 @@ namespace Mc2Iw4x.Pipeline
             // Step 3: Load & assemble NBT structure placements
             log?.Invoke("[3/6] Reading and assembling Minecraft NBT structure(s)...");
             var vol = NbtReader.LoadPlacements(cfg.Placements, log);
-            Iw4xMapWriter.DetectRequiredParticleZones(vol, out bool needDerailFx, out bool needUnderpassFx);
-            if (needDerailFx)
-            {
-                string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
-                if (!File.Exists(Path.Combine(derailDump, "fx", "smoke", "room_smoke_200.iw4x.json")))
-                {
-                    if (Directory.Exists(derailDump)) Directory.Delete(derailDump, true);
-                    log?.Invoke("[3/6] Dumping 'mp_derail' for command-block particle FX...");
-                    ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_derail", log, ct);
-                }
-            }
-            if (needUnderpassFx)
+            if (Iw4xMapWriter.HasCommandParticles(vol))
             {
                 string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");
-                if (!File.Exists(Path.Combine(underpassDump, "fx", "misc", "drips_fast.iw4x.json")))
+                if (!File.Exists(Path.Combine(underpassDump, "techsets", "effect_blend.iw4x.json")))
                 {
                     if (Directory.Exists(underpassDump)) Directory.Delete(underpassDump, true);
-                    log?.Invoke("[3/6] Dumping 'mp_underpass' for command-block particle FX...");
+                    log?.Invoke("[3/6] Dumping 'mp_underpass' for Minecraft particle FX shaders...");
                     ZoneBuilderRunner.RunCommand(cfg.Iw4xDir, "dumpzone mp_underpass", log, ct);
                 }
             }

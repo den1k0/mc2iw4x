@@ -60,6 +60,8 @@ namespace Mc2Iw4x.Textures
                     string key = null;
                     if (entry.FullName.StartsWith("assets/minecraft/textures/block/", StringComparison.OrdinalIgnoreCase))
                         key = Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/particle/", StringComparison.OrdinalIgnoreCase))
+                        key = "particle_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/painting/", StringComparison.OrdinalIgnoreCase))
                         key = "painting_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/chest/", StringComparison.OrdinalIgnoreCase))
@@ -143,6 +145,29 @@ namespace Mc2Iw4x.Textures
                         rgba[i + 2] = (byte)(212 + (int)(34 * t));
                     }
                 }
+                return rgba;
+            }
+        }
+
+        public byte[] LoadPngRGBAFull(string pngName, out int w, out int h)
+        {
+            if (!_jarTextures.TryGetValue(pngName, out byte[] raw))
+            {
+                w = 8; h = 8;
+                return new byte[8 * 8 * 4];
+            }
+            using (var ms = new MemoryStream(raw))
+            using (var bmp = new Bitmap(ms))
+            {
+                w = bmp.Width; h = bmp.Height;
+                byte[] rgba = new byte[w * h * 4];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        Color c = bmp.GetPixel(x, y);
+                        int i = (y * w + x) * 4;
+                        rgba[i] = c.R; rgba[i + 1] = c.G; rgba[i + 2] = c.B; rgba[i + 3] = c.A;
+                    }
                 return rgba;
             }
         }

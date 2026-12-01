@@ -363,7 +363,8 @@ namespace Mc2Iw4x.Geometry
                         // Horizontal Barrels
                         if (n == "minecraft:barrel")
                         {
-                            int mLid = _cat.RegisterMinecraftMat("barrel_top", "barrel_top", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                            string lidTex = bs.Open ? "barrel_top_open" : "barrel_top";
+                            int mLid = _cat.RegisterMinecraftMat(lidTex, lidTex, false, false, false, 21, 255, 255, 255, false, 0, null, false);
                             int mBot = _cat.RegisterMinecraftMat("barrel_bottom", "barrel_bottom", false, false, false, 21, 255, 255, 255, false, 0, null, false);
                             int mSideV = _cat.RegisterMinecraftMat("barrel_side", "barrel_side", false, false, false, 21, 255, 255, 255, false, 0, null, false);
                             int mSideH = _cat.RegisterRotatedMat("barrel_side_h", "barrel_side", 21, false);
@@ -560,14 +561,27 @@ namespace Mc2Iw4x.Geometry
                             continue;
                         }
 
-                        // Glass Panes (TRUE 3D 2px-thick glass panes with non-reversed UVs, merged straight spans, and culled vertical rims!)
+                        // Glass Panes (TRUE 3D 2px-thick glass panes with non-reversed UVs, merged straight spans, and outer end-caps next to iron bars/non-opaque blocks!)
                         if (MaterialCatalog.IsPaneOrBars(n))
                         {
                             int mFace = _cat.GetFaceMat(bs, 2, false);
                             int mRim = _cat.GetFaceMat(bs, 5, false);
                             bool ce = bs.FaceE, cw = bs.FaceW, cn = bs.FaceN, cs2 = bs.FaceS;
-                            bool paneAbove = (y + 1 < WY) && MaterialCatalog.IsPaneOrBars(world[x, y + 1, z].Name);
-                            bool paneBelow = (y - 1 >= 0) && MaterialCatalog.IsPaneOrBars(world[x, y - 1, z].Name);
+                            bool paneAbove = (y + 1 < WY) && world[x, y + 1, z].Name == n;
+                            bool paneBelow = (y - 1 >= 0) && world[x, y - 1, z].Name == n;
+                            Func<int, int, int, bool> needsEndCap = (nx, ny, nz) =>
+                            {
+                                if (nx < 0 || nx >= WX || nz < 0 || nz >= WZ) return true;
+                                BlockState nb = world[nx, ny, nz];
+                                if (nb.Name == n) return false;
+                                if (MaterialCatalog.IsFullOpaqueCube(nb)) return false;
+                                return true;
+                            };
+                            int dxE = _cfg.MirrorX ? -1 : 1;
+                            bool capE = ce && needsEndCap(x + dxE, y, z);
+                            bool capW = cw && needsEndCap(x - dxE, y, z);
+                            bool capN = cn && needsEndCap(x, y, z - 1);
+                            bool capS = cs2 && needsEndCap(x, y, z + 1);
                             float py0 = ym - px, py1 = ym + px, px0 = xm - px, px1 = xm + px;
                             if (!ce && !cw && !cn && !cs2)
                             {
@@ -589,6 +603,8 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFace, new Vec3(x1, py1, z0), new Vec3(x0, py1, z0), new Vec3(x0, py1, z1), new Vec3(x1, py1, z1), 1, 1, 0, 1, 0, 0, 1, 0, new Vec3(0, 1, 0));
                                 if (!paneAbove) EmitQuadExactUV(mRim, new Vec3(x0, py0, z1), new Vec3(x1, py0, z1), new Vec3(x1, py1, z1), new Vec3(x0, py1, z1), 7f/16f, 1, 7f/16f, 0, 9f/16f, 0, 9f/16f, 1, new Vec3(0, 0, 1));
                                 if (!paneBelow) EmitQuadExactUV(mRim, new Vec3(x0, py1, z0), new Vec3(x1, py1, z0), new Vec3(x1, py0, z0), new Vec3(x0, py0, z0), 7f/16f, 1, 7f/16f, 0, 9f/16f, 0, 9f/16f, 1, new Vec3(0, 0, -1));
+                                if (capE) EmitQuadExactUV(mRim, new Vec3(x1, py0, z0), new Vec3(x1, py1, z0), new Vec3(x1, py1, z1), new Vec3(x1, py0, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(1, 0, 0));
+                                if (capW) EmitQuadExactUV(mRim, new Vec3(x0, py1, z0), new Vec3(x0, py0, z0), new Vec3(x0, py0, z1), new Vec3(x0, py1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(-1, 0, 0));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - 2f, z0), Max = new Vec3(x1, ym + 2f, z1), MatIdx = cm });
                                 continue;
                             }
@@ -599,6 +615,8 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFace, new Vec3(px0, y1, z0), new Vec3(px0, y0, z0), new Vec3(px0, y0, z1), new Vec3(px0, y1, z1), 1, 1, 0, 1, 0, 0, 1, 0, new Vec3(-1, 0, 0));
                                 if (!paneAbove) EmitQuadExactUV(mRim, new Vec3(px0, y0, z1), new Vec3(px1, y0, z1), new Vec3(px1, y1, z1), new Vec3(px0, y1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 0, 1));
                                 if (!paneBelow) EmitQuadExactUV(mRim, new Vec3(px0, y1, z0), new Vec3(px1, y1, z0), new Vec3(px1, y0, z0), new Vec3(px0, y0, z0), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 0, -1));
+                                if (capN) EmitQuadExactUV(mRim, new Vec3(px1, y1, z0), new Vec3(px0, y1, z0), new Vec3(px0, y1, z1), new Vec3(px1, y1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 1, 0));
+                                if (capS) EmitQuadExactUV(mRim, new Vec3(px0, y0, z0), new Vec3(px1, y0, z0), new Vec3(px1, y0, z1), new Vec3(px0, y0, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(0, -1, 0));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, y0, z0), Max = new Vec3(xm + 2f, y1, z1), MatIdx = cm });
                                 continue;
                             }
@@ -615,6 +633,7 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFace, new Vec3(x1, py1, z0), new Vec3(px1, py1, z0), new Vec3(px1, py1, z1), new Vec3(x1, py1, z1), 1, 1, 9f/16f, 1, 9f/16f, 0, 1, 0, new Vec3(0, 1, 0));
                                 if (!paneAbove) EmitQuadExactUV(mRim, new Vec3(px1, py0, z1), new Vec3(x1, py0, z1), new Vec3(x1, py1, z1), new Vec3(px1, py1, z1), 7f/16f, 1, 7f/16f, 9f/16f, 9f/16f, 9f/16f, 9f/16f, 1, new Vec3(0, 0, 1));
                                 if (!paneBelow) EmitQuadExactUV(mRim, new Vec3(px1, py1, z0), new Vec3(x1, py1, z0), new Vec3(x1, py0, z0), new Vec3(px1, py0, z0), 7f/16f, 1, 7f/16f, 9f/16f, 9f/16f, 9f/16f, 9f/16f, 1, new Vec3(0, 0, -1));
+                                if (capE) EmitQuadExactUV(mRim, new Vec3(x1, py0, z0), new Vec3(x1, py1, z0), new Vec3(x1, py1, z1), new Vec3(x1, py0, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(1, 0, 0));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, ym - 2f, z0), Max = new Vec3(x1, ym + 2f, z1), MatIdx = cm });
                             }
                             if (cw)
@@ -623,6 +642,7 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFace, new Vec3(px0, py1, z0), new Vec3(x0, py1, z0), new Vec3(x0, py1, z1), new Vec3(px0, py1, z1), 7f/16f, 1, 0, 1, 0, 0, 7f/16f, 0, new Vec3(0, 1, 0));
                                 if (!paneAbove) EmitQuadExactUV(mRim, new Vec3(x0, py0, z1), new Vec3(px0, py0, z1), new Vec3(px0, py1, z1), new Vec3(x0, py1, z1), 7f/16f, 7f/16f, 7f/16f, 0, 9f/16f, 0, 9f/16f, 7f/16f, new Vec3(0, 0, 1));
                                 if (!paneBelow) EmitQuadExactUV(mRim, new Vec3(x0, py1, z0), new Vec3(px0, py1, z0), new Vec3(px0, py0, z0), new Vec3(x0, py0, z0), 7f/16f, 7f/16f, 7f/16f, 0, 9f/16f, 0, 9f/16f, 7f/16f, new Vec3(0, 0, -1));
+                                if (capW) EmitQuadExactUV(mRim, new Vec3(x0, py1, z0), new Vec3(x0, py0, z0), new Vec3(x0, py0, z1), new Vec3(x0, py1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(-1, 0, 0));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - 2f, z0), Max = new Vec3(xm, ym + 2f, z1), MatIdx = cm });
                             }
                             if (cn)
@@ -631,6 +651,7 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFace, new Vec3(px0, y1, z0), new Vec3(px0, py1, z0), new Vec3(px0, py1, z1), new Vec3(px0, y1, z1), 1, 1, 9f/16f, 1, 9f/16f, 0, 1, 0, new Vec3(-1, 0, 0));
                                 if (!paneAbove) EmitQuadExactUV(mRim, new Vec3(px0, py1, z1), new Vec3(px1, py1, z1), new Vec3(px1, y1, z1), new Vec3(px0, y1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 9f/16f, 7f/16f, 9f/16f, new Vec3(0, 0, 1));
                                 if (!paneBelow) EmitQuadExactUV(mRim, new Vec3(px0, y1, z0), new Vec3(px1, y1, z0), new Vec3(px1, py1, z0), new Vec3(px0, py1, z0), 7f/16f, 1, 9f/16f, 1, 9f/16f, 9f/16f, 7f/16f, 9f/16f, new Vec3(0, 0, -1));
+                                if (capN) EmitQuadExactUV(mRim, new Vec3(px1, y1, z0), new Vec3(px0, y1, z0), new Vec3(px0, y1, z1), new Vec3(px1, y1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 1, 0));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, ym, z0), Max = new Vec3(xm + 2f, y1, z1), MatIdx = cm });
                             }
                             if (cs2)
@@ -639,6 +660,7 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFace, new Vec3(px0, py0, z0), new Vec3(px0, y0, z0), new Vec3(px0, y0, z1), new Vec3(px0, py0, z1), 7f/16f, 1, 0, 1, 0, 0, 7f/16f, 0, new Vec3(-1, 0, 0));
                                 if (!paneAbove) EmitQuadExactUV(mRim, new Vec3(px0, y0, z1), new Vec3(px1, y0, z1), new Vec3(px1, py0, z1), new Vec3(px0, py0, z1), 7f/16f, 7f/16f, 9f/16f, 7f/16f, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 0, 1));
                                 if (!paneBelow) EmitQuadExactUV(mRim, new Vec3(px0, py0, z0), new Vec3(px1, py0, z0), new Vec3(px1, y0, z0), new Vec3(px0, y0, z0), 7f/16f, 7f/16f, 9f/16f, 7f/16f, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 0, -1));
+                                if (capS) EmitQuadExactUV(mRim, new Vec3(px0, y0, z0), new Vec3(px1, y0, z0), new Vec3(px1, y0, z1), new Vec3(px0, y0, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0, 7f/16f, 0, new Vec3(0, -1, 0));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, y0, z0), Max = new Vec3(xm + 2f, ym, z1), MatIdx = cm });
                             }
                             continue;
@@ -1942,7 +1964,7 @@ namespace Mc2Iw4x.Geometry
                             bool flip = Vec3.Dot(nrm, fc - ctr) < 0f;
                             Vec3 qa = flip ? b : a, qb = flip ? a : b, qc = flip ? d : cc, qd = flip ? cc : d;
                             Vec3 qn = (flip ? (nrm * -1f) : nrm).Normalized();
-                            if (orient && topDirWorld.Length() > 0.1f)
+                            if (orient && topDirWorld.Length() > 0.1f && Math.Abs(Vec3.Dot(qn, topDirWorld)) < 0.5f)
                                 EmitQuadOriented(mat, qa, qb, qc, qd, qn, topDirWorld);
                             else
                                 EmitQuadExactUV(mat, qa, qb, qc, qd, 0, 1, 1, 1, 1, 0, 0, 0, qn);
@@ -1955,14 +1977,16 @@ namespace Mc2Iw4x.Geometry
                         emitF(5, c[0, 0, 1], c[1, 0, 1], c[1, 1, 1], c[0, 1, 1], true);  // South (+Z_mc)
                     };
 
-                    // Compute world-space orientation vector for directional blocks (pistons, command blocks, logs/pillars)
+                    // Compute world-space orientation vector for directional blocks (pistons, barrels, command blocks, logs/pillars)
                     Vec3 bOrig = xform(new Vec3(0, 0, 0));
                     Vec3 dirX = (xform(new Vec3(1, 0, 0)) - bOrig).Normalized();
                     Vec3 dirY = (xform(new Vec3(0, 1, 0)) - bOrig).Normalized();
                     Vec3 dirZ = (xform(new Vec3(0, 0, 1)) - bOrig).Normalized();
                     string bdn = bd.State.Name;
                     Vec3 orientTop = new Vec3(0, 0, 0);
-                    if (bdn == "minecraft:piston" || bdn == "minecraft:sticky_piston" || bdn.EndsWith("command_block"))
+                    if (bdn == "minecraft:piston" || bdn == "minecraft:sticky_piston" || bdn == "minecraft:barrel" ||
+                        bdn == "minecraft:dispenser" || bdn == "minecraft:dropper" || bdn == "minecraft:observer" ||
+                        bdn == "minecraft:crafter" || bdn.EndsWith("command_block"))
                     {
                         string fc = string.IsNullOrEmpty(bd.State.Facing) ? "up" : bd.State.Facing;
                         orientTop = (fc == "up") ? dirY : (fc == "down" ? dirY * -1f : (fc == "east" ? dirX : (fc == "west" ? dirX * -1f : (fc == "north" ? dirZ * -1f : dirZ))));

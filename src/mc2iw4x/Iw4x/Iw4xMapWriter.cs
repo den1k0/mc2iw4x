@@ -24,7 +24,6 @@ namespace Mc2Iw4x.Iw4x
             string userMapDir = Path.Combine(cfg.Iw4xDir, "usermaps", mapName);
             string dumpDir = Path.Combine(cfg.Iw4xDir, "userraw", "dump", cfg.TemplateZone);
             string subbaseDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_subbase");
-            string derailDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_derail");
             string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");
             bool isIndoor = cfg.WeatherPreset == "Indoor / Dungeon" || MinimapRenderer.DetectEnclosedRoof(vol);
 
@@ -32,7 +31,7 @@ namespace Mc2Iw4x.Iw4x
                 throw new DirectoryNotFoundException($"Template zone dump not found: {dumpDir}");
 
             if (Directory.Exists(modSrc)) Directory.Delete(modSrc, true);
-            foreach (var d in new[] { "clipmap","comworld","fx/snow","fx/weather","fx/misc","fxworld","gameworld","gfxworld","images","loaded_sound","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","sounds","vision","techsets","techniques","vs","ps","decl" })
+            foreach (var d in new[] { "clipmap","comworld","fx/mc","fx/snow","fx/weather","fx/misc","fxworld","gameworld","gfxworld","images","loaded_sound","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","sounds","vision","techsets","techniques","vs","ps","decl" })
                 Directory.CreateDirectory(Path.Combine(modSrc, d));
             Directory.CreateDirectory(zoneSource);
             Directory.CreateDirectory(userMapDir);
@@ -79,10 +78,10 @@ namespace Mc2Iw4x.Iw4x
                 }
             };
 
-            // Parse command blocks (/effect give ... levitation, /damage, /particle) before copying FX!
-            ParseCommandBlocks(vol, mesher, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles);
+            // Parse command blocks (/effect give ... levitation, /damage, /particle, /playsound)
+            ParseCommandBlocks(vol, mesher, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles, out var cmdSounds);
 
-            // 1. Copy GPU-outdoor-culled falling snow or rain FX shaders/assets from stock zone dumps if enabled
+            // 1. Copy GPU-outdoor-culled falling snow/rain FX shaders & effect_blend shaders for custom MC particles
             if (cfg.EnableSnowFx)
             {
                 // Use ONLY outdoor-culled snow_light_mp_subbase (cloud_snowflake01_sort_outdoor) so snow NEVER clips indoors!
@@ -92,12 +91,15 @@ namespace Mc2Iw4x.Iw4x
             {
                 copyFxTree(underpassDump, new[] { "weather/rain_mp_underpass", "weather/rain_splash_lite_128x128" });
             }
-            if (cmdParticles.Count > 0)
+            if (cmdParticles.Count > 0 && Directory.Exists(underpassDump))
             {
-                var derailFx = cmdParticles.Where(p => p.SrcZone == "mp_derail").Select(p => p.FxPath).Distinct().ToArray();
-                var underpassFx = cmdParticles.Where(p => p.SrcZone == "mp_underpass").Select(p => p.FxPath).Distinct().ToArray();
-                if (derailFx.Length > 0) copyFxTree(derailDump, derailFx);
-                if (underpassFx.Length > 0) copyFxTree(underpassDump, underpassFx);
+                // Copy effect_blend techset + shaders needed by custom Minecraft particle materials
+                foreach (var folder in new[] { "decl", "vs", "ps", "techniques", "techsets" })
+                {
+                    string src = Path.Combine(underpassDump, folder), dst = Path.Combine(modSrc, folder);
+                    if (Directory.Exists(src))
+                        foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
+                }
             }
 
             // Copy world shaders/techsets from template zone dump
@@ -106,6 +108,12 @@ namespace Mc2Iw4x.Iw4x
                 string src = Path.Combine(dumpDir, folder), dst = Path.Combine(modSrc, folder);
                 if (Directory.Exists(src))
                     foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
+            }
+
+            // Generate custom authentic Minecraft particle FX + materials + .iwi sprite atlases BEFORE packing .iwd!
+            if (cmdParticles.Count > 0)
+            {
+                MinecraftParticleFxBuilder.GenerateAll(cfg, cat, modSrc, cmdParticles, log);
             }
 
             // 2. Write speculars, minimap, loadscreen, and all packed .iwi files + .iwd
@@ -350,11 +358,16 @@ namespace Mc2Iw4x.Iw4x
             // 6. Write ClipMap JSON & GfxWorld binary
             WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesher, mesh, modSrc, isIndoor);
 
-            // 7. Write 3D block sounds, GSC scripts, Vision, Zone CSVs, and Arena
+            // 7. Write 3D block sounds, 20Hz Minecraft command-block /playsound loops, GSC scripts, Vision, Zone CSVs, and Arena
             var customSounds = WriteBlockSounds(cfg, mesh, modSrc);
+            if (cmdSounds.Count > 0)
+            {
+                var cmdSndAliases = MinecraftSoundBuilder.GenerateAll(cfg, modSrc, cmdSounds, mesh.SoundEmitters, log);
+                customSounds.AddRange(cmdSndAliases);
+            }
             WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}, CmdSounds={cmdSounds.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -1022,48 +1035,17 @@ namespace Mc2Iw4x.Iw4x
 
         private sealed class CmdLevZone { public Vec3 Min, Max; public float LiftVel; public int DurationMs; }
         private sealed class CmdDmgZone { public Vec3 Min, Max; public int Damage; }
-        private sealed class CmdParticleEmitter { public Vec3 Pos; public string FxKey, FxPath, SrcZone; public float LoopSec; }
 
-        private static bool TryMapParticle(string rawId, out string fxKey, out string fxPath, out string srcZone, out float loopSec)
+        public static bool HasCommandParticles(MinecraftWorldVolume vol)
         {
-            fxKey = fxPath = srcZone = null; loopSec = 0f;
-            if (string.IsNullOrWhiteSpace(rawId)) return false;
-            int brace = rawId.IndexOf('{');
-            string p = (brace >= 0 ? rawId.Substring(0, brace) : rawId).Trim().ToLowerInvariant();
-            if (p.StartsWith("minecraft:")) p = p.Substring(10);
-            if (p == "block_marker" || p == "barrier") return false;
-
-            if (p.Contains("dripping_water") || p.Contains("falling_water") || p.Contains("dripstone_water"))
-            { fxKey = "cmd_drip"; fxPath = "misc/drips_fast"; srcZone = "mp_underpass"; loopSec = 0f; return true; }
-            if (p == "poof" || p == "cloud" || p.Contains("smoke") || p.Contains("dust_pillar") || p == "dust" || p == "explosion")
-            { fxKey = "cmd_smoke"; fxPath = "smoke/room_smoke_200"; srcZone = "mp_derail"; loopSec = 0f; return true; }
-            if (p == "snowflake" || p == "white_ash")
-            { fxKey = "cmd_snow"; fxPath = "snow/snow_spiral_runner"; srcZone = "mp_derail"; loopSec = 0f; return true; }
-            if (p == "ash" || p.Contains("spore") || p.Contains("leaves") || p == "mycelium" || p == "warped_spore" || p == "crimson_spore")
-            { fxKey = "cmd_motes"; fxPath = "snow/snow_spray_detail_oriented_runner"; srcZone = "mp_derail"; loopSec = 0f; return true; }
-            if (p.Contains("flame") || p.Contains("lava") || p == "campfire")
-            { fxKey = "cmd_embers"; fxPath = "fire/embers_burst"; srcZone = "mp_underpass"; loopSec = 2.2f; return true; }
-            if (p == "enchant" || p == "end_rod" || p.Contains("spark") || p == "crit" || p == "portal" || p == "witch" || p == "glow" || p == "scrape")
-            { fxKey = "cmd_spark"; fxPath = "misc/spark_death"; srcZone = "mp_underpass"; loopSec = 2.8f; return true; }
-            if (p.Contains("splash") || p.Contains("bubble") || p == "rain")
-            { fxKey = "cmd_splash"; fxPath = "water/river_splash_small"; srcZone = "mp_underpass"; loopSec = 0f; return true; }
-            return false;
-        }
-
-        public static void DetectRequiredParticleZones(MinecraftWorldVolume vol, out bool needDerail, out bool needUnderpass)
-        {
-            needDerail = false; needUnderpass = false;
-            if (vol?.CommandBlocks == null) return;
+            if (vol?.CommandBlocks == null) return false;
             foreach (var cb in vol.CommandBlocks)
             {
                 var m = Regex.Match(cb.Command, @"(?:^|[\s/])particle\s+([^\s]+)", RegexOptions.IgnoreCase);
-                if (!m.Success) continue;
-                if (TryMapParticle(m.Groups[1].Value, out _, out _, out string srcZone, out _))
-                {
-                    if (srcZone == "mp_derail") needDerail = true;
-                    else if (srcZone == "mp_underpass") needUnderpass = true;
-                }
+                if (m.Success && MinecraftParticleFxBuilder.IsSupportedParticle(m.Groups[1].Value))
+                    return true;
             }
+            return false;
         }
 
         private static float ParseRelCoord(string tok, float baseVal)
@@ -1078,11 +1060,13 @@ namespace Mc2Iw4x.Iw4x
         }
 
         private static void ParseCommandBlocks(MinecraftWorldVolume vol, WorldMesher mesher,
-            out List<CmdLevZone> levZones, out List<CmdDmgZone> dmgZones, out List<CmdParticleEmitter> particles)
+            out List<CmdLevZone> levZones, out List<CmdDmgZone> dmgZones,
+            out List<CmdParticleDef> particles, out List<CmdPlaySoundDef> playSounds)
         {
             levZones = new List<CmdLevZone>();
             dmgZones = new List<CmdDmgZone>();
-            particles = new List<CmdParticleEmitter>();
+            particles = new List<CmdParticleDef>();
+            playSounds = new List<CmdPlaySoundDef>();
             if (vol?.CommandBlocks == null || vol.CommandBlocks.Count == 0) return;
 
             foreach (var cb in vol.CommandBlocks)
@@ -1161,31 +1145,36 @@ namespace Mc2Iw4x.Iw4x
                     continue;
                 }
 
-                // 3. /particle <id> <x> <y> <z> ...
-                var mPart = Regex.Match(cmd, @"\bparticle\s+([^\s]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)", RegexOptions.IgnoreCase);
-                if (mPart.Success && particles.Count < 28)
+                // 3. /particle <id> ... (custom authentic Minecraft particle FX)
+                if (particles.Count < 40 && MinecraftParticleFxBuilder.TryParseParticleCommand(cmd, ax, ay, az, vol, mesher, out var pDef))
                 {
-                    if (TryMapParticle(mPart.Groups[1].Value, out string fxKey, out string fxPath, out string srcZone, out float loopSec))
+                    bool dup = false;
+                    foreach (var ex in particles)
                     {
-                        float px = ParseRelCoord(mPart.Groups[2].Value, ax);
-                        float py = ParseRelCoord(mPart.Groups[3].Value, ay);
-                        float pz = ParseRelCoord(mPart.Groups[4].Value, az);
-                        // Keep emitters within map volume bounds (ignore absolute coords from another world)
-                        if (px < -8 || px > vol.WX + 8 || py < -8 || py > vol.WY + 16 || pz < -8 || pz > vol.WZ + 8) continue;
-                        Vec3 wPos = new Vec3(mesher.MxToWx(px + 0.5f), mesher.MzToWy(pz + 0.5f), mesher.MyToWz(py + 0.5f));
-                        bool dup = false;
-                        foreach (var ex in particles)
-                        {
-                            if (ex.FxKey == fxKey && (ex.Pos - wPos).Length() < 90f) { dup = true; break; }
-                        }
-                        if (!dup)
-                            particles.Add(new CmdParticleEmitter { Pos = wPos, FxKey = fxKey, FxPath = fxPath, SrcZone = srcZone, LoopSec = loopSec });
+                        if (ex.ParticleType == pDef.ParticleType && ex.R1 == pDef.R1 && ex.G1 == pDef.G1 && ex.B1 == pDef.B1 &&
+                            (ex.Pos - pDef.Pos).Length() < 48f)
+                        { dup = true; break; }
                     }
+                    if (!dup) particles.Add(pDef);
+                    continue;
+                }
+
+                // 4. /playsound <sound> <source> <targets> <x> <y> <z> [vol] [pitch] (20Hz repeating loop!)
+                if (playSounds.Count < 14 && MinecraftSoundBuilder.TryParsePlaySoundCommand(cmd, ax, ay, az, vol, mesher, out var sDef))
+                {
+                    bool dup = false;
+                    foreach (var ex in playSounds)
+                    {
+                        if (ex.SoundId == sDef.SoundId && Math.Abs(ex.Pitch - sDef.Pitch) < 0.05f &&
+                            (ex.Pos - sDef.Pos).Length() < 72f)
+                        { dup = true; break; }
+                    }
+                    if (!dup) playSounds.Add(sDef);
                 }
             }
         }
 
-        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleEmitter> cmdParticles)
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleDef> cmdParticles)
         {
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
@@ -1468,15 +1457,13 @@ namespace Mc2Iw4x.Iw4x
                 var loadedKeys = new HashSet<string>();
                 foreach (var cp in cmdParticles)
                 {
+                    if (string.IsNullOrEmpty(cp.FxKey) || string.IsNullOrEmpty(cp.FxPath)) continue;
                     if (loadedKeys.Add(cp.FxKey))
                     {
                         fxLoad.AppendLine($"    level._effect[\"{cp.FxKey}\"] = loadfx(\"{cp.FxPath}\");");
                         csvFxSet.Add(cp.FxPath);
                     }
-                    if (cp.LoopSec > 0.1f)
-                        fxBody.AppendLine(string.Format(Inv, "    playLoopedFX( level._effect[\"{0}\"], {1:F1}, ({2:F1}, {3:F1}, {4:F1}) );", cp.FxKey, cp.LoopSec, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
-                    else
-                        fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
+                    fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
                 }
             }
             string fxGsc = (fxBody.Length > 0)

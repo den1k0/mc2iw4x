@@ -36,6 +36,7 @@ namespace Mc2Iw4x.Geometry
 
         public List<MatDef> Materials { get; } = new List<MatDef>();
         public Dictionary<string, byte[]> IwiFiles { get; } = new Dictionary<string, byte[]>();
+        public MinecraftTextureLoader TexLoader => _texLoader;
 
         public string SpecMatteName => _prefix + "_spec_matte";
         public string SpecGlossName => _prefix + "_spec_gloss";
@@ -750,12 +751,13 @@ namespace Mc2Iw4x.Geometry
             if (n == "chiseled_bookshelf") return (face <= 1) ? "chiseled_bookshelf_top" : (face == 2 ? "chiseled_bookshelf_occupied" : "chiseled_bookshelf_side");
             if (n == "barrel")
             {
-                if (bs.Facing == "down") return (face == 1) ? "barrel_top" : (face == 0 ? "barrel_bottom" : "barrel_side");
-                if (bs.Facing == "east") return (face == 2) ? "barrel_top" : (face == 3 ? "barrel_bottom" : "barrel_side");
-                if (bs.Facing == "west") return (face == 3) ? "barrel_top" : (face == 2 ? "barrel_bottom" : "barrel_side");
-                if (bs.Facing == "north") return (face == 4) ? "barrel_top" : (face == 5 ? "barrel_bottom" : "barrel_side");
-                if (bs.Facing == "south") return (face == 5) ? "barrel_top" : (face == 4 ? "barrel_bottom" : "barrel_side");
-                return (face == 0) ? "barrel_top" : (face == 1 ? "barrel_bottom" : "barrel_side");
+                string bTop = bs.Open ? "barrel_top_open" : "barrel_top";
+                if (bs.Facing == "down") return (face == 1) ? bTop : (face == 0 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "east") return (face == 2) ? bTop : (face == 3 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "west") return (face == 3) ? bTop : (face == 2 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "north") return (face == 4) ? bTop : (face == 5 ? "barrel_bottom" : "barrel_side");
+                if (bs.Facing == "south") return (face == 5) ? bTop : (face == 4 ? "barrel_bottom" : "barrel_side");
+                return (face == 0) ? bTop : (face == 1 ? "barrel_bottom" : "barrel_side");
             }
             if (n == "crafting_table") return (face == 0) ? "crafting_table_top" : (face == 1 ? "oak_planks" : "crafting_table_front");
             if (n == "cartography_table") return (face == 0) ? "cartography_table_top" : (face == 1 ? "dark_oak_planks" : "cartography_table_side1");

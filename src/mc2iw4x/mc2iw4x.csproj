@@ -13,4 +13,8 @@
     <Description>Minecraft NBT to IW4x (Call of Duty: Modern Warfare 2) Multiplayer Map Porter</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+  </ItemGroup>
+
 </Project>
