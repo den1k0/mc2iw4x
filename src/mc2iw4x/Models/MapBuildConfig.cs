@@ -140,6 +140,8 @@ namespace Mc2Iw4x.Models
             switch (preset)
             {
                 case "Snow (Derail)":
+                case "Snowy Winter":
+                    WeatherPreset = "Snow (Derail)";
                     SkyImage = "sky_sp_cliffhanger_ft";
                     AmbientSound = "ambient_mp_snow";
                     EnableSnowFx = true;
@@ -149,7 +151,9 @@ namespace Mc2Iw4x.Models
                     FogR = 0.86f; FogG = 0.90f; FogB = 0.96f; FogMaxOpacity = 0.14f;
                     break;
                 case "Rain (Underpass)":
-                    SkyImage = "sky_sp_cliffhanger_ft";
+                case "Rainy / Storm":
+                    WeatherPreset = "Rain (Underpass)";
+                    SkyImage = "sky_mp_vacant_ft";
                     AmbientSound = "ambient_mp_rain";
                     EnableSnowFx = false;
                     EnableRainFx = true;

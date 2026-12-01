@@ -927,7 +927,7 @@ namespace Mc2Iw4x.Geometry
                         }
 
                         // Lanterns & Chains
-                        if (n == "minecraft:lantern" || n == "minecraft:soul_lantern")
+                        if (n == "minecraft:lantern" || n == "minecraft:soul_lantern" || n.EndsWith("copper_lantern"))
                         {
                             int mBody = _cat.GetFaceMat(bs, 0, false), mRing = _cat.GetFaceMat(bs, 5, false);
                             float bz = bs.Hanging ? (z0 + 1*px) : z0;
@@ -946,7 +946,7 @@ namespace Mc2Iw4x.Geometry
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 3*px, ym - 3*px, bz), Max = new Vec3(xm + 3*px, ym + 3*px, bz + 9*px), MatIdx = MaterialCatalog.CMAT_METAL });
                             continue;
                         }
-                        if (n == "minecraft:chain" || n == "minecraft:iron_chain")
+                        if (n == "minecraft:chain" || n.EndsWith("_chain"))
                         {
                             int m = _cat.GetFaceMat(bs, 2, false);
                             float r = 1.5f * px;
@@ -986,8 +986,8 @@ namespace Mc2Iw4x.Geometry
                             else { EmitBoxExactUV(m, new Vec3(xm - br, ym - br, z0), new Vec3(xm + br, ym + br, z0 + 2*px), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitBoxExactUV(m, new Vec3(xm - rr, ym - rr, z0 + 2*px), new Vec3(xm + rr, ym + rr, z1), ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - br, ym - br, z0), Max = new Vec3(xm + br, ym + br, z1), MatIdx = cm }); }
                             continue;
                         }
-                        // Lightning Rod (exact template_lightning_rod.json: 2x12x2 shaft 0..12 UV 0..2x4..16 + 4x4x4 head at tip 12..16 UV 0..4x0..4!)
-                        if (n == "minecraft:lightning_rod")
+                        // Lightning Rod (all copper oxidation & waxed variants: 2x12x2 shaft + 4x4x4 tip head!)
+                        if (n.EndsWith("lightning_rod"))
                         {
                             int m = _cat.GetFaceMat(bs, 2, false);
                             float hr = 2*px, rr = px;
@@ -2711,7 +2711,7 @@ namespace Mc2Iw4x.Geometry
                                      (bn == "minecraft:redstone_lamp" && bs.Lit) || bn == "minecraft:glowstone" || bn == "minecraft:shroomlight" ||
                                      bn.EndsWith("_froglight") || bn == "minecraft:end_rod") { alias = "mc_snd_lamp"; pri = 4; sep = 7.5f * _s; }
                             else if (bn == "minecraft:pointed_dripstone" || bn == "minecraft:water_cauldron") { alias = "mc_snd_drip"; pri = 4; sep = 7.0f * _s; }
-                            else if (bn.EndsWith("copper_grate") || bn == "minecraft:lightning_rod" || bn == "minecraft:blast_furnace") { alias = "mc_snd_vent"; pri = 4; sep = 8.0f * _s; }
+                            else if (bn.EndsWith("copper_grate") || bn.EndsWith("lightning_rod") || bn == "minecraft:blast_furnace") { alias = "mc_snd_vent"; pri = 4; sep = 8.0f * _s; }
                             if (alias != null)
                                 candidates.Add((pri, alias, new Vec3(MxToWx(x + 0.5f), MzToWy(z + 0.5f), MyToWz(y + 0.5f)), sep));
                         }

@@ -138,8 +138,8 @@ namespace Mc2Iw4x.Geometry
             n.EndsWith("_pressure_plate") || n == "minecraft:sea_pickle" || n == "minecraft:heavy_core";
 
         public static bool IsMicroBlock(string n) =>
-            n == "minecraft:chain" || n == "minecraft:iron_chain" || n == "minecraft:lantern" || n == "minecraft:soul_lantern" ||
-            n == "minecraft:end_rod" || n == "minecraft:lightning_rod" || n == "minecraft:ladder" ||
+            n == "minecraft:chain" || n.EndsWith("_chain") || n == "minecraft:lantern" || n == "minecraft:soul_lantern" || n.EndsWith("copper_lantern") ||
+            n == "minecraft:end_rod" || n.EndsWith("lightning_rod") || n == "minecraft:ladder" ||
             n == "minecraft:vine" || n == "minecraft:glow_lichen" || n == "minecraft:sculk_vein" || n == "minecraft:lily_pad" ||
             n == "minecraft:redstone_wire" || n == "minecraft:repeater" || n == "minecraft:comparator" ||
             n == "minecraft:daylight_detector" || n == "minecraft:campfire" || n == "minecraft:soul_campfire" ||
@@ -721,7 +721,16 @@ namespace Mc2Iw4x.Geometry
             if (n == "large_fern") { isTrans = true; isDouble = true; applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return (bs.Half == "upper") ? "large_fern_top" : "large_fern_bottom"; }
             if (n == "vine") { isTrans = true; isDouble = true; applyTint = true; tR = _foliageR; tG = _foliageG; tB = _foliageB; return "vine"; }
             if (n == "lily_pad") { isTrans = true; isDouble = true; applyTint = true; tR = 54; tG = 148; tB = 72; return "lily_pad"; }
-            if (n == "water") { isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 175; return "water_still"; }
+            if (n == "water")
+            {
+                // Compensate for gammaWrite sRGB lift & disable white cubemap washout so water renders rich translucent Minecraft blue!
+                isTrans = true; isDouble = true; isGlossy = false; applyTint = true;
+                tR = (byte)Math.Max(10, (int)(_waterR * 0.36f));
+                tG = (byte)Math.Max(24, (int)(_waterG * 0.56f));
+                tB = (byte)Math.Min(255, (int)(_waterB * 0.94f));
+                alphaOverride = 160;
+                return "water_still";
+            }
 
             if (n == "glass") { isTrans = true; isDouble = false; isGlossy = true; return "glass"; }
             if (n == "glass_pane") { isTrans = true; isDouble = false; isGlossy = true; return (face == 5 && _texLoader.ContainsKey("glass_pane_top")) ? "glass_pane_top" : "glass"; }
@@ -749,10 +758,10 @@ namespace Mc2Iw4x.Geometry
                 if (n == "iron_bars") isGlossy = true;
                 return n;
             }
-            if (n == "chain" || n == "iron_chain")
+            if (n == "chain" || n.EndsWith("_chain"))
             {
                 isTrans = true; isDouble = true; isGlossy = true;
-                return _texLoader.ContainsKey("iron_chain") ? "iron_chain" : "chain";
+                return _texLoader.ContainsKey(n) ? n : (_texLoader.ContainsKey("iron_chain") ? "iron_chain" : "chain");
             }
             if (n == "pointed_dripstone")
             {
@@ -778,7 +787,7 @@ namespace Mc2Iw4x.Geometry
                 string cand = n + (bs.Half == "upper" ? "_top" : "_bottom");
                 if (_texLoader.ContainsKey(cand)) return cand;
             }
-            if (n == "lantern" || n == "soul_lantern") { if (face == 5) { isTrans = true; isDouble = true; isGlossy = true; } return n; }
+            if (n == "lantern" || n == "soul_lantern" || n.EndsWith("copper_lantern")) { if (face == 5) { isTrans = true; isDouble = true; isGlossy = true; } return _texLoader.ContainsKey(n) ? n : "lantern"; }
             if (n == "redstone_wire") { isTrans = true; isDouble = true; applyTint = true; tR = 190; tG = 20; tB = 10; return "redstone_dust_line0"; }
             if (n == "repeater") return bs.Powered ? "repeater_on" : "repeater";
             if (n == "comparator") return bs.Powered ? "comparator_on" : "comparator";
@@ -860,7 +869,11 @@ namespace Mc2Iw4x.Geometry
                 {
                     if (n == "lava_cauldron") { isGlossy = true; return "lava_still"; }
                     if (n == "powder_snow_cauldron") return "powder_snow";
-                    isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 185;
+                    isTrans = true; isDouble = true; isGlossy = false; applyTint = true;
+                    tR = (byte)Math.Max(10, (int)(_waterR * 0.36f));
+                    tG = (byte)Math.Max(24, (int)(_waterG * 0.56f));
+                    tB = (byte)Math.Min(255, (int)(_waterB * 0.94f));
+                    alphaOverride = 175;
                     return "water_still";
                 }
                 return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
