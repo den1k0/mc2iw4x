@@ -159,7 +159,8 @@ namespace Mc2Iw4x.Iw4x
                         for (int my = wyV - 1; my >= 2; my--)
                         {
                             string bn = vol.Blocks[mx, my, mz].Name;
-                            if (isInteriorSpace(bn) || bn == "minecraft:barrier" || bn.EndsWith("_leaves")) continue;
+                            if (isInteriorSpace(bn) || bn == "minecraft:barrier" || bn.EndsWith("_leaves") ||
+                                (bn == "minecraft:snow" && vol.Blocks[mx, my, mz].Layers < 8)) continue;
                             topRoof = my;
                             break;
                         }
@@ -1179,11 +1180,34 @@ namespace Mc2Iw4x.Iw4x
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
             {
-                // Spawn wide-canopy falling weather emitters (3000x3000 unit clouds) with exact (0,0,1) UP vector + triggerFX
+                // Compute actual playable ground Z from terrain columns (instead of raw WY midpoint, which is way too high on maps with tall empty sky!)
+                var groundYs = new List<int>((vol.WX / 2 + 1) * (vol.WZ / 2 + 1));
+                for (int gx = 0; gx < vol.WX; gx += 2)
+                    for (int gz = 0; gz < vol.WZ; gz += 2)
+                    {
+                        for (int gy = vol.WY - 1; gy >= 0; gy--)
+                        {
+                            string bn = vol.Blocks[gx, gy, gz].Name;
+                            if (MaterialCatalog.IsAirLike(bn) || bn == "minecraft:barrier" || bn.EndsWith("_leaves")) continue;
+                            groundYs.Add(gy);
+                            break;
+                        }
+                    }
+                float loGroundZ = mesh.BzMin + 72f;
+                float hiGroundZ = (mesh.BzMin + mesh.BzMax) * 0.5f;
+                if (groundYs.Count > 0)
+                {
+                    groundYs.Sort();
+                    loGroundZ = mesher.MyToWz(groundYs[(int)(groundYs.Count * 0.20f)]);
+                    hiGroundZ = mesher.MyToWz(groundYs[(int)(groundYs.Count * 0.85f)]);
+                }
+                int lowCanopyZ = (int)Math.Round(loGroundZ + 180f);
+                int highCanopyZ = (int)Math.Round(hiGroundZ + 180f);
+                bool needUpperTier = (highCanopyZ - lowCanopyZ) > 320;
+
+                // Spawn wide-canopy falling weather emitters with exact (0,0,1) UP vector + triggerFX
                 // just like stock mp_subbase (snow_light_mp_subbase) & mp_underpass (rain_mp_underpass)!
                 // The real $outdoor heightmap automatically stops particles under roofs/ceilings!
-                float midZ = (mesh.BzMin + mesh.BzMax) * 0.5f;
-                int canopyZ = (int)Math.Round(midZ + 140f);
                 int nx = Math.Max(1, (int)Math.Ceiling((mesh.BxMax - mesh.BxMin) / 1400f));
                 int ny = Math.Max(1, (int)Math.Ceiling((mesh.ByMax - mesh.ByMin) / 1400f));
                 for (int ix = 0; ix < nx; ix++)
@@ -1193,11 +1217,15 @@ namespace Mc2Iw4x.Iw4x
                         int cy = (int)Math.Round(mesh.ByMin + (mesh.ByMax - mesh.ByMin) * (iy + 0.5f) / ny);
                         if (cfg.EnableSnowFx)
                         {
-                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_light\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ));
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_light\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, lowCanopyZ));
+                            if (needUpperTier)
+                                weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"snow_light\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, highCanopyZ));
                         }
                         if (cfg.EnableRainFx)
                         {
-                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"rain_fall\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, canopyZ + 80));
+                            weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"rain_fall\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, lowCanopyZ + 120));
+                            if (needUpperTier)
+                                weatherSpots.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"rain_fall\"], ({0}, {1}, {2}), (0, 0, 1) ); triggerFX( fx );", cx, cy, highCanopyZ + 120));
                         }
                     }
 
