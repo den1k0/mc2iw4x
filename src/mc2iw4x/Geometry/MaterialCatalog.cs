@@ -33,6 +33,7 @@ namespace Mc2Iw4x.Geometry
         private readonly Dictionary<string, int> _matByKey = new Dictionary<string, int>();
         private int _signCounter = 0;
         private int _bannerCounter = 0;
+        private int _textDisplayCounter = 0;
 
         public List<MatDef> Materials { get; } = new List<MatDef>();
         public Dictionary<string, byte[]> IwiFiles { get; } = new Dictionary<string, byte[]>();
@@ -132,7 +133,7 @@ namespace Mc2Iw4x.Geometry
             (n.EndsWith("_coral") && !n.EndsWith("_coral_block")) || n.EndsWith("_coral_fan") || n.EndsWith("_coral_wall_fan");
 
         public static bool IsTorchOrSmall(string n) =>
-            n.Contains("torch") || n == "minecraft:candle" || n.EndsWith("_candle") || n == "minecraft:lever" ||
+            (n.Contains("torch") && n != "minecraft:torchflower") || n == "minecraft:candle" || n.EndsWith("_candle") || n == "minecraft:lever" ||
             n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || n.Contains("_head") ||
             n.EndsWith("_pressure_plate") || n == "minecraft:sea_pickle" || n == "minecraft:heavy_core";
 
@@ -438,6 +439,59 @@ namespace Mc2Iw4x.Geometry
             return id;
         }
 
+        public int RegisterItemDisplayMat(string itemTexKey)
+        {
+            string key = "idisp_" + itemTexKey;
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+
+            byte[] src = _texLoader.LoadPngRGBAFull(itemTexKey, out int sw, out int sh);
+            // If animated vertical strip (height > width), use first frame (sw x sw)
+            if (sh > sw && sw > 0)
+            {
+                byte[] f0 = new byte[sw * sw * 4];
+                Buffer.BlockCopy(src, 0, f0, 0, f0.Length);
+                src = f0; sh = sw;
+            }
+            byte[] up = MinecraftTextureLoader.NearestUpscale(src, Math.Max(1, sw), Math.Max(1, sh), 128, 128);
+            long sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (int i = 0; i < up.Length; i += 4)
+            {
+                if (up[i + 3] < 64) continue;
+                sr += up[i]; sg += up[i + 1]; sb += up[i + 2]; cnt++;
+            }
+            if (cnt == 0) cnt = 1;
+            string safe = Regex.Replace(itemTexKey, "[^a-z0-9_]", "_");
+            string imgName = _prefix + "_it_" + safe;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = true, IsCutout = true, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = 21,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public int RegisterTextDisplayMat(TextDisplayEntity td, out float widthBlocks, out float heightBlocks)
+        {
+            byte[] rgba = TextDisplayRenderer.RenderRGBA(td, out int texW, out int texH, out widthBlocks, out heightBlocks, out bool hasSemiTransBg);
+            string key = $"tdisp_{_textDisplayCounter}";
+            string imgName = _prefix + "_td_" + (_textDisplayCounter++);
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(texW, texH, rgba, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = true, IsCutout = !hasSemiTransBg, IsDoubleSided = true, IsGlossy = false,
+                IsSky = false, SurfType = 4, AvgR = 230, AvgG = 230, AvgB = 230
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
         public int RegisterRedstoneMat(bool cN, bool cS, bool cE, bool cW, int power)
         {
             // Quantize power into 4 visual tiers so material count stays small (<= 64) while showing lit/unlit glow!
@@ -517,7 +571,15 @@ namespace Mc2Iw4x.Geometry
                 {
                     isTrans = true; isDouble = true;
                     string plant = n.Substring(7);
-                    return _texLoader.ContainsKey(plant) ? plant : "poppy";
+                    if (plant == "fern") { applyTint = true; tR = _foliageR; tG = _foliageG; tB = _foliageB; return "fern"; }
+                    if (plant == "mangrove_propagule") return "mangrove_propagule";
+                    if (plant == "azalea_bush") return "potted_azalea_bush_plant";
+                    if (plant == "flowering_azalea_bush") return "potted_flowering_azalea_bush_plant";
+                    if (plant == "cactus") { isTrans = false; isDouble = false; return "cactus_side"; }
+                    if (plant == "bamboo") { isTrans = false; isDouble = false; return "bamboo_stalk"; }
+                    if (_texLoader.ContainsKey(plant)) return plant;
+                    if (_texLoader.ContainsKey("potted_" + plant)) return "potted_" + plant;
+                    return "poppy";
                 }
                 return "flower_pot";
             }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using Mc2Iw4x.Models;
 
 namespace Mc2Iw4x.Nbt
@@ -98,9 +99,11 @@ namespace Mc2Iw4x.Nbt
 
         private static BlockState ParseBlockState(Dictionary<string, object> pd)
         {
+            string bname = pd.ContainsKey("Name") ? pd["Name"].ToString()
+                : (pd.ContainsKey("id") ? pd["id"].ToString() : "minecraft:air");
             var bs = new BlockState
             {
-                Name = pd.ContainsKey("Name") ? pd["Name"].ToString() : "minecraft:air",
+                Name = bname,
                 Layers = 1,
                 Level = 0,
                 Candles = 1,
@@ -119,9 +122,13 @@ namespace Mc2Iw4x.Nbt
                 WallN = "none",
                 WallS = "none",
                 WallE = "none",
-                WallW = "none"
+                WallW = "none",
+                Lit = bname.Contains("redstone_") && bname.Contains("torch")
             };
-            if (pd.ContainsKey("Properties") && pd["Properties"] is Dictionary<string, object> pr)
+            Dictionary<string, object> pr = null;
+            if (pd.ContainsKey("Properties") && pd["Properties"] is Dictionary<string, object> pr1) pr = pr1;
+            else if (pd.ContainsKey("properties") && pd["properties"] is Dictionary<string, object> pr2) pr = pr2;
+            if (pr != null)
             {
                 string v;
                 Func<string, string> g = k => pr.ContainsKey(k) ? pr[k].ToString() : null;
@@ -305,6 +312,13 @@ namespace Mc2Iw4x.Nbt
                             if (!string.IsNullOrEmpty(cmd))
                                 vol.CommandBlocks.Add(new CommandBlockInfo { Mx = gx, My = gy, Mz = gz, Command = cmd });
                         }
+                        if (bnbt.ContainsKey("sherds") && bnbt["sherds"] is List<object> sherdList && sherdList.Count > 0)
+                        {
+                            var dpd = new DecoratedPotData();
+                            for (int si = 0; si < Math.Min(4, sherdList.Count); si++)
+                                dpd.Sherds[si] = sherdList[si]?.ToString();
+                            vol.DecoratedPotMap[vol.BlockKey(gx, gy, gz)] = dpd;
+                        }
                     }
                 }
 
@@ -326,51 +340,70 @@ namespace Mc2Iw4x.Nbt
                                 vol.Markers.Add(new NbtMarker { Mx = ex, My = ey, Mz = ez, Tag = t.ToString() });
                         }
 
-                        if (nbt.ContainsKey("id") && nbt["id"].ToString() == "minecraft:block_display" &&
-                            nbt.ContainsKey("block_state") && nbt["block_state"] is Dictionary<string, object> bsDict)
+                        string eid = nbt.ContainsKey("id") ? nbt["id"].ToString() : "";
+                        if (eid == "minecraft:block_display" && nbt.ContainsKey("block_state"))
                         {
-                            var bde = new BlockDisplayEntity
-                            {
-                                X = ex, Y = ey, Z = ez,
-                                State = ParseBlockState(bsDict)
-                            };
-                            if (nbt.ContainsKey("Rotation") && nbt["Rotation"] is List<object> rotList && rotList.Count >= 2)
-                            {
-                                bde.Yaw = (float)Convert.ToDouble(rotList[0]);
-                                bde.Pitch = (float)Convert.ToDouble(rotList[1]);
-                            }
-                            if (nbt.ContainsKey("transformation"))
-                            {
-                                var tfObj = nbt["transformation"];
-                                if (tfObj is Dictionary<string, object> tfDict)
-                                {
-                                    if (tfDict.ContainsKey("translation") && tfDict["translation"] is List<object> tl && tl.Count >= 3)
-                                    {
-                                        bde.Tx = (float)Convert.ToDouble(tl[0]);
-                                        bde.Ty = (float)Convert.ToDouble(tl[1]);
-                                        bde.Tz = (float)Convert.ToDouble(tl[2]);
-                                    }
-                                    if (tfDict.ContainsKey("scale") && tfDict["scale"] is List<object> sl && sl.Count >= 3)
-                                    {
-                                        bde.Sx = (float)Convert.ToDouble(sl[0]);
-                                        bde.Sy = (float)Convert.ToDouble(sl[1]);
-                                        bde.Sz = (float)Convert.ToDouble(sl[2]);
-                                    }
-                                    if (tfDict.ContainsKey("left_rotation") && tfDict["left_rotation"] is List<object> lr && lr.Count >= 4)
-                                        bde.LeftRot = new[] { (float)Convert.ToDouble(lr[0]), (float)Convert.ToDouble(lr[1]), (float)Convert.ToDouble(lr[2]), (float)Convert.ToDouble(lr[3]) };
-                                    if (tfDict.ContainsKey("right_rotation") && tfDict["right_rotation"] is List<object> rr && rr.Count >= 4)
-                                        bde.RightRot = new[] { (float)Convert.ToDouble(rr[0]), (float)Convert.ToDouble(rr[1]), (float)Convert.ToDouble(rr[2]), (float)Convert.ToDouble(rr[3]) };
-                                }
-                                else if (tfObj is List<object> matList && matList.Count >= 16)
-                                {
-                                    bde.Matrix16 = new float[16];
-                                    for (int mi = 0; mi < 16; mi++) bde.Matrix16[mi] = (float)Convert.ToDouble(matList[mi]);
-                                }
-                            }
+                            BlockState bstate;
+                            if (nbt["block_state"] is Dictionary<string, object> bsDict)
+                                bstate = ParseBlockState(bsDict);
+                            else if (nbt["block_state"] is string bsStr)
+                                bstate = ParseBlockState(new Dictionary<string, object> { ["id"] = bsStr });
+                            else
+                                bstate = new BlockState { Name = "minecraft:air" };
+
+                            var bde = new BlockDisplayEntity { X = ex, Y = ey, Z = ez, State = bstate };
+                            ReadDisplayTransform(nbt, ref bde.Yaw, ref bde.Pitch, ref bde.Tx, ref bde.Ty, ref bde.Tz,
+                                ref bde.Sx, ref bde.Sy, ref bde.Sz, ref bde.LeftRot, ref bde.RightRot, ref bde.Matrix16);
                             if (!string.IsNullOrEmpty(bde.State.Name) && bde.State.Name != "minecraft:air")
                                 vol.BlockDisplays.Add(bde);
                         }
-                        else if (nbt.ContainsKey("id") && nbt["id"].ToString() == "minecraft:painting")
+                        else if (eid == "minecraft:item_display" && nbt.ContainsKey("item"))
+                        {
+                            string itemId = null;
+                            if (nbt["item"] is Dictionary<string, object> itemDict)
+                                itemId = itemDict.ContainsKey("id") ? itemDict["id"].ToString() : null;
+                            else if (nbt["item"] is string itemStr)
+                                itemId = itemStr;
+                            if (!string.IsNullOrEmpty(itemId) && itemId != "minecraft:air")
+                            {
+                                var ide = new ItemDisplayEntity
+                                {
+                                    X = ex, Y = ey, Z = ez,
+                                    ItemId = itemId,
+                                    DisplayMode = nbt.ContainsKey("item_display") ? nbt["item_display"].ToString() : "none",
+                                    Billboard = nbt.ContainsKey("billboard") ? nbt["billboard"].ToString() : "fixed"
+                                };
+                                ReadDisplayTransform(nbt, ref ide.Yaw, ref ide.Pitch, ref ide.Tx, ref ide.Ty, ref ide.Tz,
+                                    ref ide.Sx, ref ide.Sy, ref ide.Sz, ref ide.LeftRot, ref ide.RightRot, ref ide.Matrix16);
+                                vol.ItemDisplays.Add(ide);
+                            }
+                        }
+                        else if (eid == "minecraft:text_display" && nbt.ContainsKey("text"))
+                        {
+                            var tde = new TextDisplayEntity
+                            {
+                                X = ex, Y = ey, Z = ez,
+                                Alignment = nbt.ContainsKey("alignment") ? nbt["alignment"].ToString() : "center",
+                                Billboard = nbt.ContainsKey("billboard") ? nbt["billboard"].ToString() : "fixed",
+                                LineWidth = nbt.ContainsKey("line_width") ? Math.Max(20, Convert.ToInt32(nbt["line_width"])) : 200,
+                                Shadow = nbt.ContainsKey("shadow") && Convert.ToInt32(nbt["shadow"]) != 0
+                            };
+                            bool defBg = nbt.ContainsKey("default_background") && Convert.ToInt32(nbt["default_background"]) != 0;
+                            if (!defBg && nbt.ContainsKey("background"))
+                                tde.BackgroundArgb = Convert.ToInt32(nbt["background"]);
+                            if (nbt.ContainsKey("text_opacity"))
+                            {
+                                int op = Convert.ToInt32(nbt["text_opacity"]);
+                                if (op < 0) op += 256;
+                                tde.TextOpacity = (byte)Math.Max(16, Math.Min(255, op == 0 ? 255 : op));
+                            }
+                            ParseTextComponent(nbt["text"], tde);
+                            ReadDisplayTransform(nbt, ref tde.Yaw, ref tde.Pitch, ref tde.Tx, ref tde.Ty, ref tde.Tz,
+                                ref tde.Sx, ref tde.Sy, ref tde.Sz, ref tde.LeftRot, ref tde.RightRot, ref tde.Matrix16);
+                            if (!string.IsNullOrWhiteSpace(tde.Text))
+                                vol.TextDisplays.Add(tde);
+                        }
+                        else if (eid == "minecraft:painting")
                         {
                             string variant = nbt.ContainsKey("variant") ? nbt["variant"].ToString()
                                 : (nbt.ContainsKey("Motive") ? nbt["Motive"].ToString() : "kebab");
@@ -384,8 +417,103 @@ namespace Mc2Iw4x.Nbt
                 }
             }
 
-            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.Paintings.Count} paintings, {vol.CommandBlocks.Count} cmd_blocks, {vol.Markers.Count} markers)");
+            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.ItemDisplays.Count} item_displays, {vol.TextDisplays.Count} text_displays, {vol.Paintings.Count} paintings, {vol.CommandBlocks.Count} cmd_blocks, {vol.Markers.Count} markers)");
             return vol;
+        }
+
+        private static void ReadDisplayTransform(Dictionary<string, object> nbt,
+            ref float yaw, ref float pitch, ref float tx, ref float ty, ref float tz,
+            ref float sx, ref float sy, ref float sz, ref float[] leftRot, ref float[] rightRot, ref float[] matrix16)
+        {
+            if (nbt.ContainsKey("Rotation") && nbt["Rotation"] is List<object> rotList && rotList.Count >= 2)
+            {
+                yaw = (float)Convert.ToDouble(rotList[0]);
+                pitch = (float)Convert.ToDouble(rotList[1]);
+            }
+            if (!nbt.ContainsKey("transformation")) return;
+            var tfObj = nbt["transformation"];
+            if (tfObj is Dictionary<string, object> tfDict)
+            {
+                if (tfDict.ContainsKey("translation") && tfDict["translation"] is List<object> tl && tl.Count >= 3)
+                {
+                    tx = (float)Convert.ToDouble(tl[0]);
+                    ty = (float)Convert.ToDouble(tl[1]);
+                    tz = (float)Convert.ToDouble(tl[2]);
+                }
+                if (tfDict.ContainsKey("scale") && tfDict["scale"] is List<object> sl && sl.Count >= 3)
+                {
+                    sx = (float)Convert.ToDouble(sl[0]);
+                    sy = (float)Convert.ToDouble(sl[1]);
+                    sz = (float)Convert.ToDouble(sl[2]);
+                }
+                if (tfDict.ContainsKey("left_rotation") && tfDict["left_rotation"] is List<object> lr && lr.Count >= 4)
+                    leftRot = new[] { (float)Convert.ToDouble(lr[0]), (float)Convert.ToDouble(lr[1]), (float)Convert.ToDouble(lr[2]), (float)Convert.ToDouble(lr[3]) };
+                if (tfDict.ContainsKey("right_rotation") && tfDict["right_rotation"] is List<object> rr && rr.Count >= 4)
+                    rightRot = new[] { (float)Convert.ToDouble(rr[0]), (float)Convert.ToDouble(rr[1]), (float)Convert.ToDouble(rr[2]), (float)Convert.ToDouble(rr[3]) };
+            }
+            else if (tfObj is List<object> matList && matList.Count >= 16)
+            {
+                matrix16 = new float[16];
+                for (int mi = 0; mi < 16; mi++) matrix16[mi] = (float)Convert.ToDouble(matList[mi]);
+            }
+        }
+
+        private static void ParseTextComponent(object obj, TextDisplayEntity td)
+        {
+            if (obj == null) return;
+            if (obj is string raw)
+            {
+                raw = raw.Trim();
+                if (raw.StartsWith("{"))
+                {
+                    var mcCol = Regex.Match(raw, "\"color\"\\s*:\\s*\"([^\"]+)\"");
+                    if (mcCol.Success) td.ColorName = mcCol.Groups[1].Value;
+                    if (Regex.IsMatch(raw, "\"bold\"\\s*:\\s*(true|1)")) td.Bold = true;
+                    if (Regex.IsMatch(raw, "\"italic\"\\s*:\\s*(true|1)")) td.Italic = true;
+                    var sb = new StringBuilder();
+                    foreach (Match m in Regex.Matches(raw, "\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""))
+                        sb.Append(Regex.Unescape(m.Groups[1].Value));
+                    td.Text = sb.Length > 0 ? sb.ToString() : CleanSignLine(raw);
+                }
+                else
+                {
+                    td.Text = CleanSignLine(raw);
+                }
+                return;
+            }
+            if (obj is Dictionary<string, object> dict)
+            {
+                var sb = new StringBuilder();
+                ExtractTextCompDict(dict, sb, td);
+                td.Text = sb.ToString();
+                return;
+            }
+            if (obj is List<object> list)
+            {
+                var sb = new StringBuilder();
+                foreach (var it in list)
+                {
+                    if (it is string s) sb.Append(s);
+                    else if (it is Dictionary<string, object> d) ExtractTextCompDict(d, sb, td);
+                }
+                td.Text = sb.ToString();
+            }
+        }
+
+        private static void ExtractTextCompDict(Dictionary<string, object> d, StringBuilder sb, TextDisplayEntity td)
+        {
+            if (d.ContainsKey("color") && td.ColorName == "white") td.ColorName = d["color"].ToString();
+            if (d.ContainsKey("bold") && Convert.ToInt32(d["bold"]) != 0) td.Bold = true;
+            if (d.ContainsKey("italic") && Convert.ToInt32(d["italic"]) != 0) td.Italic = true;
+            if (d.ContainsKey("text") && d["text"] != null) sb.Append(d["text"].ToString());
+            if (d.ContainsKey("extra") && d["extra"] is List<object> exList)
+            {
+                foreach (var it in exList)
+                {
+                    if (it is string s) sb.Append(s);
+                    else if (it is Dictionary<string, object> cd) ExtractTextCompDict(cd, sb, td);
+                }
+            }
         }
     }
 }

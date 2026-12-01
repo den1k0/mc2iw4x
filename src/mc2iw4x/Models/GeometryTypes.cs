@@ -64,6 +64,47 @@ namespace Mc2Iw4x.Models
         public BlockState State;
     }
 
+    public sealed class ItemDisplayEntity
+    {
+        public float X, Y, Z;
+        public float Tx, Ty, Tz;
+        public float Sx = 1f, Sy = 1f, Sz = 1f;
+        public float[] LeftRot = new float[] { 0f, 0f, 0f, 1f };
+        public float[] RightRot = new float[] { 0f, 0f, 0f, 1f };
+        public float[] Matrix16;
+        public float Yaw, Pitch;
+        public string ItemId;
+        public string DisplayMode = "none";
+        public string Billboard = "fixed";
+    }
+
+    public sealed class TextDisplayEntity
+    {
+        public float X, Y, Z;
+        public float Tx, Ty, Tz;
+        public float Sx = 1f, Sy = 1f, Sz = 1f;
+        public float[] LeftRot = new float[] { 0f, 0f, 0f, 1f };
+        public float[] RightRot = new float[] { 0f, 0f, 0f, 1f };
+        public float[] Matrix16;
+        public float Yaw, Pitch;
+        public string Text = "";
+        public string ColorName = "white";
+        public bool Bold;
+        public bool Italic;
+        public int BackgroundArgb = 0x40000000;
+        public string Alignment = "center";
+        public int LineWidth = 200;
+        public bool Shadow;
+        public byte TextOpacity = 255;
+        public string Billboard = "fixed";
+    }
+
+    public sealed class DecoratedPotData
+    {
+        // Order: [0]=back, [1]=left, [2]=right, [3]=front (Minecraft sherds list order)
+        public string[] Sherds = new string[4];
+    }
+
     public sealed class PaintingEntity
     {
         public float X, Y, Z;
@@ -139,7 +180,10 @@ namespace Mc2Iw4x.Models
         public BlockState[,,] Blocks { get; set; }
         public Dictionary<int, SignData> SignDataMap { get; set; } = new Dictionary<int, SignData>();
         public Dictionary<int, BannerData> BannerDataMap { get; set; } = new Dictionary<int, BannerData>();
+        public Dictionary<int, DecoratedPotData> DecoratedPotMap { get; set; } = new Dictionary<int, DecoratedPotData>();
         public List<BlockDisplayEntity> BlockDisplays { get; set; } = new List<BlockDisplayEntity>();
+        public List<ItemDisplayEntity> ItemDisplays { get; set; } = new List<ItemDisplayEntity>();
+        public List<TextDisplayEntity> TextDisplays { get; set; } = new List<TextDisplayEntity>();
         public List<PaintingEntity> Paintings { get; set; } = new List<PaintingEntity>();
         public List<CommandBlockInfo> CommandBlocks { get; set; } = new List<CommandBlockInfo>();
         public List<NbtMarker> Markers { get; set; } = new List<NbtMarker>();

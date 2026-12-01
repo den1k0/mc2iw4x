@@ -208,7 +208,24 @@ namespace Mc2Iw4x.Geometry
             EmitQuadExactUV(matIdx, new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), su0, sv1, su1, sv1, su1, sv0, su0, sv0, new Vec3(0, 1, 0));
         }
 
+        private void EmitBox6FullUV(int mTop, int mBot, int mPX, int mNX, int mNY, int mPY, Vec3 mn, Vec3 mx)
+        {
+            float x0 = mn.X, y0 = mn.Y, z0 = mn.Z, x1 = mx.X, y1 = mx.Y, z1 = mx.Z;
+            if (mTop >= 0) EmitQuadExactUV(mTop, new Vec3(x0, y0, z1), new Vec3(x1, y0, z1), new Vec3(x1, y1, z1), new Vec3(x0, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+            if (mBot >= 0) EmitQuadExactUV(mBot, new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, -1));
+            if (mPX >= 0)  EmitQuadExactUV(mPX,  new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
+            if (mNX >= 0)  EmitQuadExactUV(mNX,  new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z1), new Vec3(x0, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+            if (mNY >= 0)  EmitQuadExactUV(mNY,  new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
+            if (mPY >= 0)  EmitQuadExactUV(mPY,  new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+        }
+
         private void EmitOrientedStickUV(int matIdx, Vec3 baseCenter, Vec3 dir, float length, float halfW, float halfD,
+            float su0, float sv0, float su1, float sv1, float tu0, float tv0, float tu1, float tv1, float bu0, float bv0, float bu1, float bv1)
+        {
+            EmitOrientedStickUV6(matIdx, matIdx, matIdx, baseCenter, dir, length, halfW, halfD, su0, sv0, su1, sv1, tu0, tv0, tu1, tv1, bu0, bv0, bu1, bv1);
+        }
+
+        private void EmitOrientedStickUV6(int mSide, int mTop, int mBot, Vec3 baseCenter, Vec3 dir, float length, float halfW, float halfD,
             float su0, float sv0, float su1, float sv1, float tu0, float tv0, float tu1, float tv1, float bu0, float bv0, float bu1, float bv1)
         {
             Vec3 up = dir.Normalized();
@@ -221,12 +238,13 @@ namespace Mc2Iw4x.Geometry
             Vec3 b3 = baseCenter - right * halfW + fwd * halfD;
             Vec3 top = up * length;
             Vec3 t0 = b0 + top, t1 = b1 + top, t2 = b2 + top, t3 = b3 + top;
-            EmitQuadExactUV(matIdx, b0, b1, t1, t0, su0, sv1, su1, sv1, su1, sv0, su0, sv0, fwd * -1f);
-            EmitQuadExactUV(matIdx, b1, b2, t2, t1, su0, sv1, su1, sv1, su1, sv0, su0, sv0, right);
-            EmitQuadExactUV(matIdx, b2, b3, t3, t2, su0, sv1, su1, sv1, su1, sv0, su0, sv0, fwd);
-            EmitQuadExactUV(matIdx, b3, b0, t0, t3, su0, sv1, su1, sv1, su1, sv0, su0, sv0, right * -1f);
-            EmitQuadExactUV(matIdx, t0, t1, t2, t3, tu0, tv1, tu1, tv1, tu1, tv0, tu0, tv0, up);
-            EmitQuadExactUV(matIdx, b3, b2, b1, b0, bu0, bv1, bu1, bv1, bu1, bv0, bu0, bv0, up * -1f);
+            EmitQuadExactUV(mSide, b0, b1, t1, t0, su0, sv1, su1, sv1, su1, sv0, su0, sv0, fwd * -1f);
+            EmitQuadExactUV(mSide, b1, b2, t2, t1, su0, sv1, su1, sv1, su1, sv0, su0, sv0, right);
+            EmitQuadExactUV(mSide, b2, b3, t3, t2, su0, sv1, su1, sv1, su1, sv0, su0, sv0, fwd);
+            EmitQuadExactUV(mSide, b3, b0, t0, t3, su0, sv1, su1, sv1, su1, sv0, su0, sv0, right * -1f);
+            // Note: (right, fwd, up) is left-handed (Cross(right, fwd) == -up), so +up cap is t0->t3->t2->t1 and -up cap is b0->b1->b2->b3!
+            EmitQuadExactUV(mTop, t0, t3, t2, t1, tu0, tv1, tu1, tv1, tu1, tv0, tu0, tv0, up);
+            EmitQuadExactUV(mBot, b0, b1, b2, b3, bu0, bv1, bu1, bv1, bu1, bv0, bu0, bv0, up * -1f);
         }
 
         private void EmitCross(int matIdx, float x0, float y0, float z0, float x1, float y1, float z1)
@@ -1004,13 +1022,96 @@ namespace Mc2Iw4x.Geometry
                         {
                             if (n == "minecraft:flower_pot" || n.StartsWith("minecraft:potted_"))
                             {
-                                int mPot = _cat.GetFaceMat(bs, 0, false);
-                                EmitBoxExactUV(mPot, new Vec3(xm - 3*px, ym - 3*px, z0), new Vec3(xm + 3*px, ym + 3*px, z0 + 6*px), 5f/16f, 10f/16f, 11f/16f, 1, 5f/16f, 5f/16f, 11f/16f, 11f/16f, 5f/16f, 5f/16f, 11f/16f, 11f/16f);
+                                // Exact flower_pot.json: 4 hollow terracotta walls (5..11 x 0..6 x 5..11) + recessed dirt (6..10 x 0..4 x 6..10)
+                                int mPot  = _cat.GetFaceMat(bs, 0, false);
+                                int mDirt = _cat.RegisterMinecraftMat("dirt", "dirt", false, false, false, 6, 255, 255, 255, false, 0, null, false);
+                                // West wall [5..6, 0..6, 5..11]
+                                EmitBoxExactUV(mPot, new Vec3(x0 + 5*px, y0 + 5*px, z0), new Vec3(x0 + 6*px, y0 + 11*px, z0 + 6*px),
+                                    5f/16f, 10f/16f, 11f/16f, 1, 5f/16f, 5f/16f, 6f/16f, 11f/16f, 5f/16f, 5f/16f, 6f/16f, 11f/16f);
+                                // East wall [10..11, 0..6, 5..11]
+                                EmitBoxExactUV(mPot, new Vec3(x0 + 10*px, y0 + 5*px, z0), new Vec3(x0 + 11*px, y0 + 11*px, z0 + 6*px),
+                                    5f/16f, 10f/16f, 11f/16f, 1, 10f/16f, 5f/16f, 11f/16f, 11f/16f, 10f/16f, 5f/16f, 11f/16f, 11f/16f);
+                                // South wall [6..10, 0..6, 10..11] (MC +Z = IW4x y0..y0+6px -> y0+5..y0+6)
+                                EmitBoxExactUV(mPot, new Vec3(x0 + 6*px, y0 + 5*px, z0), new Vec3(x0 + 10*px, y0 + 6*px, z0 + 6*px),
+                                    6f/16f, 10f/16f, 10f/16f, 1, 6f/16f, 10f/16f, 10f/16f, 11f/16f, 6f/16f, 5f/16f, 10f/16f, 6f/16f);
+                                // North wall [6..10, 0..6, 5..6] (MC -Z = IW4x y0+10..y0+11)
+                                EmitBoxExactUV(mPot, new Vec3(x0 + 6*px, y0 + 10*px, z0), new Vec3(x0 + 10*px, y0 + 11*px, z0 + 6*px),
+                                    6f/16f, 10f/16f, 10f/16f, 1, 6f/16f, 5f/16f, 10f/16f, 6f/16f, 6f/16f, 10f/16f, 10f/16f, 11f/16f);
+                                // Recessed dirt top at y=4px + pot bottom at y=0
+                                EmitQuadExactUV(mDirt, new Vec3(x0 + 6*px, y0 + 6*px, z0 + 4*px), new Vec3(x0 + 10*px, y0 + 6*px, z0 + 4*px),
+                                    new Vec3(x0 + 10*px, y0 + 10*px, z0 + 4*px), new Vec3(x0 + 6*px, y0 + 10*px, z0 + 4*px),
+                                    6f/16f, 10f/16f, 10f/16f, 10f/16f, 10f/16f, 6f/16f, 6f/16f, 6f/16f, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mPot, new Vec3(x0 + 6*px, y0 + 10*px, z0), new Vec3(x0 + 10*px, y0 + 10*px, z0),
+                                    new Vec3(x0 + 10*px, y0 + 6*px, z0), new Vec3(x0 + 6*px, y0 + 6*px, z0),
+                                    6f/16f, 1, 10f/16f, 1, 10f/16f, 12f/16f, 6f/16f, 12f/16f, new Vec3(0, 0, -1));
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 3*px, ym - 3*px, z0), Max = new Vec3(xm + 3*px, ym + 3*px, z0 + 6*px), MatIdx = MaterialCatalog.CMAT_ROCK });
-                                if (n.StartsWith("minecraft:potted_"))
+
+                                if (n == "minecraft:potted_cactus")
+                                {
+                                    // Exact potted_cactus.json: [6..10, 5..16, 6..10]
+                                    int mCS = _cat.RegisterMinecraftMat("cactus_side", "cactus_side", false, false, false, 8, 255, 255, 255, false, 0, null, false);
+                                    int mCT = _cat.RegisterMinecraftMat("cactus_top", "cactus_top", false, false, false, 8, 255, 255, 255, false, 0, null, false);
+                                    EmitBoxExactUV(mCS, new Vec3(x0 + 6*px, y0 + 6*px, z0 + 5*px), new Vec3(x0 + 10*px, y0 + 10*px, z1),
+                                        6f/16f, 0, 10f/16f, 11f/16f, 6f/16f, 6f/16f, 10f/16f, 10f/16f, 6f/16f, 6f/16f, 10f/16f, 10f/16f);
+                                    EmitQuadExactUV(mCT, new Vec3(x0 + 6*px, y0 + 6*px, z1 + 0.05f), new Vec3(x0 + 10*px, y0 + 6*px, z1 + 0.05f),
+                                        new Vec3(x0 + 10*px, y0 + 10*px, z1 + 0.05f), new Vec3(x0 + 6*px, y0 + 10*px, z1 + 0.05f),
+                                        6f/16f, 10f/16f, 10f/16f, 10f/16f, 10f/16f, 6f/16f, 6f/16f, 6f/16f, new Vec3(0, 0, 1));
+                                }
+                                else if (n == "minecraft:potted_azalea_bush" || n == "minecraft:potted_flowering_azalea_bush")
+                                {
+                                    // Exact template_potted_azalea_bush.json: canopy [4..12, 8..16, 4..12] + stem cross [2.6..13.4, 4..16]
+                                    string pre = (n == "minecraft:potted_flowering_azalea_bush") ? "potted_flowering_azalea_bush" : "potted_azalea_bush";
+                                    int mTop = _cat.RegisterMinecraftMat(pre + "_top", pre + "_top", true, true, false, 8, 255, 255, 255, false, 0, null, false);
+                                    int mSide = _cat.RegisterMinecraftMat(pre + "_side", pre + "_side", true, true, false, 8, 255, 255, 255, false, 0, null, false);
+                                    int mPlant = _cat.RegisterMinecraftMat(pre + "_plant", pre + "_plant", true, true, false, 8, 255, 255, 255, false, 0, null, false);
+                                    EmitQuadExactUV(mTop, new Vec3(x0 + 4*px, y0 + 4*px, z1), new Vec3(x0 + 12*px, y0 + 4*px, z1),
+                                        new Vec3(x0 + 12*px, y0 + 12*px, z1), new Vec3(x0 + 4*px, y0 + 12*px, z1),
+                                        4f/16f, 12f/16f, 12f/16f, 12f/16f, 12f/16f, 4f/16f, 4f/16f, 4f/16f, new Vec3(0, 0, 1));
+                                    EmitQuadExactUV(mSide, new Vec3(x0 + 4*px, y0 + 4*px, z0 + 8*px), new Vec3(x0 + 12*px, y0 + 4*px, z0 + 8*px), new Vec3(x0 + 12*px, y0 + 4*px, z1), new Vec3(x0 + 4*px, y0 + 4*px, z1), 4f/16f, 13f/16f, 12f/16f, 13f/16f, 12f/16f, 5f/16f, 4f/16f, 5f/16f, new Vec3(0, -1, 0));
+                                    EmitQuadExactUV(mSide, new Vec3(x0 + 12*px, y0 + 12*px, z0 + 8*px), new Vec3(x0 + 4*px, y0 + 12*px, z0 + 8*px), new Vec3(x0 + 4*px, y0 + 12*px, z1), new Vec3(x0 + 12*px, y0 + 12*px, z1), 4f/16f, 13f/16f, 12f/16f, 13f/16f, 12f/16f, 5f/16f, 4f/16f, 5f/16f, new Vec3(0, 1, 0));
+                                    EmitQuadExactUV(mSide, new Vec3(x0 + 12*px, y0 + 4*px, z0 + 8*px), new Vec3(x0 + 12*px, y0 + 12*px, z0 + 8*px), new Vec3(x0 + 12*px, y0 + 12*px, z1), new Vec3(x0 + 12*px, y0 + 4*px, z1), 4f/16f, 13f/16f, 12f/16f, 13f/16f, 12f/16f, 5f/16f, 4f/16f, 5f/16f, new Vec3(1, 0, 0));
+                                    EmitQuadExactUV(mSide, new Vec3(x0 + 4*px, y0 + 12*px, z0 + 8*px), new Vec3(x0 + 4*px, y0 + 4*px, z0 + 8*px), new Vec3(x0 + 4*px, y0 + 4*px, z1), new Vec3(x0 + 4*px, y0 + 12*px, z1), 4f/16f, 13f/16f, 12f/16f, 13f/16f, 12f/16f, 5f/16f, 4f/16f, 5f/16f, new Vec3(-1, 0, 0));
+                                    EmitQuadExactUV(mPlant, new Vec3(xm - 5.4f*px, ym - 5.4f*px, z0 + 4*px), new Vec3(xm + 5.4f*px, ym + 5.4f*px, z0 + 4*px), new Vec3(xm + 5.4f*px, ym + 5.4f*px, z1), new Vec3(xm - 5.4f*px, ym - 5.4f*px, z1), 0, 1, 1, 1, 1, 4f/16f, 0, 4f/16f, new Vec3(-1, 1, 0).Normalized());
+                                    EmitQuadExactUV(mPlant, new Vec3(xm - 5.4f*px, ym + 5.4f*px, z0 + 4*px), new Vec3(xm + 5.4f*px, ym - 5.4f*px, z0 + 4*px), new Vec3(xm + 5.4f*px, ym - 5.4f*px, z1), new Vec3(xm - 5.4f*px, ym + 5.4f*px, z1), 0, 1, 1, 1, 1, 4f/16f, 0, 4f/16f, new Vec3(1, 1, 0).Normalized());
+                                }
+                                else if (n == "minecraft:potted_bamboo")
+                                {
+                                    int mBam = _cat.RegisterMinecraftMat("bamboo_stalk", "bamboo_stalk", false, false, false, 8, 255, 255, 255, false, 0, null, false);
+                                    EmitBoxExactUV(mBam, new Vec3(xm - px, ym - px, z0 + 4*px), new Vec3(xm + px, ym + px, z1),
+                                        0, 0, 2f/16f, 12f/16f, 13f/16f, 0, 15f/16f, 2f/16f, 13f/16f, 0, 15f/16f, 2f/16f);
+                                }
+                                else if (n.StartsWith("minecraft:potted_"))
                                 {
                                     int mPlant = _cat.GetFaceMat(bs, 5, false);
-                                    EmitCross(mPlant, xm - 5*px, ym - 5*px, z0 + 4*px, xm + 5*px, ym + 5*px, z0 + 15*px);
+                                    EmitCross(mPlant, xm - 5.4f*px, ym - 5.4f*px, z0 + 4*px, xm + 5.4f*px, ym + 5.4f*px, z1);
+                                }
+                                continue;
+                            }
+                            if (n == "minecraft:sunflower")
+                            {
+                                if (bs.Half == "upper")
+                                {
+                                    // Exact sunflower_top.json: 8px upper stem cross + single 22.5-deg tilted head (East=front, West=back)
+                                    int mStem  = _cat.RegisterMinecraftMat("sunflower_top", "sunflower_top", true, true, false, 8, 255, 255, 255, false, 0, null, false);
+                                    int mFront = _cat.RegisterMinecraftMat("sunflower_front_1s", "sunflower_front", true, false, false, 8, 255, 255, 255, false, 0, null, false);
+                                    int mBack  = _cat.RegisterMinecraftMat("sunflower_back_1s", "sunflower_back", true, false, false, 8, 255, 255, 255, false, 0, null, false);
+                                    float r = 7.2f * px;
+                                    EmitQuadExactUV(mStem, new Vec3(xm - r, ym - r, z0), new Vec3(xm + r, ym + r, z0), new Vec3(xm + r, ym + r, z0 + 8*px), new Vec3(xm - r, ym - r, z0 + 8*px), 0, 1, 1, 1, 1, 0.5f, 0, 0.5f, new Vec3(-1, 1, 0).Normalized());
+                                    EmitQuadExactUV(mStem, new Vec3(xm - r, ym + r, z0), new Vec3(xm + r, ym - r, z0), new Vec3(xm + r, ym - r, z0 + 8*px), new Vec3(xm - r, ym + r, z0 + 8*px), 0, 1, 1, 1, 1, 0.5f, 0, 0.5f, new Vec3(1, 1, 0).Normalized());
+                                    // Sunflower head: local x=9.6, y=-1..15, z=1..15 rotated +22.5 deg around Z at (8,8,8) -> bottom=(12.92, 0.30), top=(6.80, 15.08)
+                                    float xb = x0 + 12.92f * px, zb = z0 + 0.30f * px;
+                                    float xt = x0 + 6.80f * px,  zt = z0 + 15.08f * px;
+                                    float hy0 = y0 + 1f * px,    hy1 = y0 + 15f * px;
+                                    Vec3 nf = new Vec3(0.924f, 0, 0.383f);
+                                    Vec3 nb = nf * -1f;
+                                    Vec3 eps = nf * (0.06f * px);
+                                    EmitQuadExactUV(mFront, new Vec3(xb, hy0, zb) + eps, new Vec3(xb, hy1, zb) + eps, new Vec3(xt, hy1, zt) + eps, new Vec3(xt, hy0, zt) + eps, 0, 1, 1, 1, 1, 0, 0, 0, nf);
+                                    EmitQuadExactUV(mBack,  new Vec3(xb, hy1, zb) - eps, new Vec3(xb, hy0, zb) - eps, new Vec3(xt, hy0, zt) - eps, new Vec3(xt, hy1, zt) - eps, 0, 1, 1, 1, 1, 0, 0, 0, nb);
+                                }
+                                else
+                                {
+                                    int mBot = _cat.RegisterMinecraftMat("sunflower_bottom", "sunflower_bottom", true, true, false, 8, 255, 255, 255, false, 0, null, false);
+                                    EmitCross(mBot, x0, y0, z0, x1, y1, z1);
                                 }
                                 continue;
                             }
@@ -1095,7 +1196,9 @@ namespace Mc2Iw4x.Geometry
                         {
                             if (n.Contains("torch"))
                             {
-                                string tTex = n.Contains("soul_") ? "soul_torch" : (n.Contains("redstone_") ? "redstone_torch" : "torch");
+                                string tTex = n.Contains("soul_") ? "soul_torch"
+                                    : (n.Contains("copper_") && _cat.HasTexture("copper_torch") ? "copper_torch"
+                                    : (n.Contains("redstone_") ? ((!bs.Lit && _cat.HasTexture("redstone_torch_off")) ? "redstone_torch_off" : "redstone_torch") : "torch"));
                                 int mSide = _cat.RegisterSubRectMat("torch_" + tTex + "_s", tTex, 7, 6, 2, 10, 21);
                                 int mTop  = _cat.RegisterSubRectMat("torch_" + tTex + "_t", tTex, 7, 6, 2, 2, 21);
                                 int mBot  = _cat.RegisterSubRectMat("torch_" + tTex + "_b", tTex, 7, 13, 2, 2, 21);
@@ -1103,15 +1206,15 @@ namespace Mc2Iw4x.Geometry
                                 {
                                     // Exact template_torch_wall.json: origin at wall face (x=0), y=3.5px, tilted 22.5 deg outward!
                                     Vec3 bPos, dir;
-                                    if (bs.Facing == "east")       { bPos = new Vec3(x0, ym, z0 + 3.5f*px); dir = new Vec3(0.383f, 0, 0.924f); }
-                                    else if (bs.Facing == "west")  { bPos = new Vec3(x1, ym, z0 + 3.5f*px); dir = new Vec3(-0.383f, 0, 0.924f); }
-                                    else if (bs.Facing == "north") { bPos = new Vec3(xm, y0, z0 + 3.5f*px); dir = new Vec3(0, 0.383f, 0.924f); }
-                                    else                           { bPos = new Vec3(xm, y1, z0 + 3.5f*px); dir = new Vec3(0, -0.383f, 0.924f); }
-                                    EmitOrientedStickUV(mSide, bPos, dir, 10*px, px, px, 0, 0, 1, 1, 0, 0, 1, 0.2f, 0, 0.8f, 1, 1);
+                                    if (bs.Facing == "east")       { bPos = new Vec3(x0, ym, z0 + 3.5f*px); dir = new Vec3(0.3827f, 0, 0.9239f); }
+                                    else if (bs.Facing == "west")  { bPos = new Vec3(x1, ym, z0 + 3.5f*px); dir = new Vec3(-0.3827f, 0, 0.9239f); }
+                                    else if (bs.Facing == "north") { bPos = new Vec3(xm, y0, z0 + 3.5f*px); dir = new Vec3(0, 0.3827f, 0.9239f); }
+                                    else                           { bPos = new Vec3(xm, y1, z0 + 3.5f*px); dir = new Vec3(0, -0.3827f, 0.9239f); }
+                                    EmitOrientedStickUV6(mSide, mTop, mBot, bPos, dir, 10*px, px, px, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1);
                                 }
                                 else
                                 {
-                                    EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z0 + 10*px));
+                                    EmitBox6FullUV(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z0 + 10*px));
                                 }
                             }
                             else if (n == "minecraft:candle" || n.EndsWith("_candle"))
@@ -1136,9 +1239,9 @@ namespace Mc2Iw4x.Geometry
                                     // Note: MC +Z is South (-Y_iw4), so mcZ in [0..16] maps to y1 - mcZ*px
                                     float cy1 = y1 - cd[ci, 1] * px, cy0 = cy1 - 2 * px;
                                     float ch = cd[ci, 2] * px;
-                                    EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(cx0, cy0, z0), new Vec3(cx1, cy1, z0 + ch));
+                                    EmitBox6FullUV(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(cx0, cy0, z0), new Vec3(cx1, cy1, z0 + ch));
                                     float wcx = (cx0 + cx1) * 0.5f, wcy = (cy0 + cy1) * 0.5f;
-                                    EmitBox(mWick, new Vec3(wcx - 0.35f * px, wcy - 0.35f * px, z0 + ch), new Vec3(wcx + 0.35f * px, wcy + 0.35f * px, z0 + ch + 1.2f * px));
+                                    EmitBox6FullUV(mWick, mWick, mWick, mWick, mWick, mWick, new Vec3(wcx - 0.35f * px, wcy - 0.35f * px, z0 + ch), new Vec3(wcx + 0.35f * px, wcy + 0.35f * px, z0 + ch + 1.2f * px));
                                 }
                             }
                             else if (n == "minecraft:sea_pickle")
@@ -1836,9 +1939,56 @@ namespace Mc2Iw4x.Geometry
                         }
                         else if (n == "minecraft:decorated_pot")
                         {
-                            int mPot = _cat.GetFaceMat(bs, 2, false);
-                            EmitBox(mPot, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z0 + 14*px));
-                            EmitBox(mPot, new Vec3(xm - 4*px, ym - 4*px, z0 + 14*px), new Vec3(xm + 4*px, ym + 4*px, z1));
+                            // Exact DecoratedPotRenderer geometry & textures (dpot_decorated_pot_base.png 32x32 + dpot_decorated_pot_side.png 16x16 / sherds!)
+                            bool hasDpot = _cat.HasTexture("dpot_decorated_pot_base") && _cat.HasTexture("dpot_decorated_pot_side");
+                            if (hasDpot)
+                            {
+                                int mSideDef = _cat.RegisterSubRectMat("dpot_side_plain", "dpot_decorated_pot_side", 1, 0, 14, 16, 17);
+                                int mBodyTop = _cat.RegisterSubRectMat("dpot_body_top",   "dpot_decorated_pot_base", 0, 13, 14, 14, 17);
+                                int mBodyBot = _cat.RegisterSubRectMat("dpot_body_bot",   "dpot_decorated_pot_base", 14, 13, 14, 14, 17);
+                                int mNeck    = _cat.RegisterSubRectMat("dpot_neck",       "dpot_decorated_pot_base", 0, 11, 6, 1, 17);
+                                int mRimSide = _cat.RegisterSubRectMat("dpot_rim_side",   "dpot_decorated_pot_base", 0, 8, 8, 3, 17);
+                                int mRimTop  = _cat.RegisterSubRectMat("dpot_rim_top",    "dpot_decorated_pot_base", 8, 0, 8, 8, 17);
+                                int mRimBot  = _cat.RegisterSubRectMat("dpot_rim_bot",    "dpot_decorated_pot_base", 16, 0, 8, 8, 17);
+
+                                Func<string, int> getSherdMat = sherdId =>
+                                {
+                                    if (string.IsNullOrEmpty(sherdId)) return mSideDef;
+                                    string sn = sherdId.StartsWith("minecraft:") ? sherdId.Substring(10) : sherdId;
+                                    if (sn.EndsWith("_pottery_sherd")) sn = sn.Substring(0, sn.Length - 14);
+                                    string texKey = "dpot_" + sn + "_pottery_pattern";
+                                    if (_cat.HasTexture(texKey))
+                                        return _cat.RegisterSubRectMat("dpot_s_" + sn, texKey, 1, 0, 14, 16, 17);
+                                    return mSideDef;
+                                };
+
+                                int mBack = mSideDef, mLeft = mSideDef, mRight = mSideDef, mFront = mSideDef;
+                                if (_vol.DecoratedPotMap.TryGetValue(_vol.BlockKey(x, y, z), out var dpd) && dpd.Sherds != null)
+                                {
+                                    mBack  = getSherdMat(dpd.Sherds[0]);
+                                    mLeft  = getSherdMat(dpd.Sherds[1]);
+                                    mRight = getSherdMat(dpd.Sherds[2]);
+                                    mFront = getSherdMat(dpd.Sherds[3]);
+                                }
+                                // Map back/left/right/front to +X (East), -X (West), -Y (South), +Y (North) according to bs.Facing
+                                int mPX = mRight, mNX = mLeft, mNY = mBack, mPY = mFront;
+                                if (bs.Facing == "south")      { mNY = mFront; mPY = mBack; mPX = mLeft; mNX = mRight; }
+                                else if (bs.Facing == "east")  { mPX = mFront; mNX = mBack; mPY = mLeft; mNY = mRight; }
+                                else if (bs.Facing == "west")  { mNX = mFront; mPX = mBack; mNY = mLeft; mPY = mRight; }
+
+                                // 14x16x14 pot body [1..15, 0..16, 1..15]
+                                EmitBox6FullUV(mBodyTop, mBodyBot, mPX, mNX, mNY, mPY, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z1));
+                                // 6x1x6 neck [5..11, 16..17, 5..11]
+                                EmitBox6FullUV(mNeck, mNeck, mNeck, mNeck, mNeck, mNeck, new Vec3(xm - 3*px, ym - 3*px, z1), new Vec3(xm + 3*px, ym + 3*px, z1 + px));
+                                // 8x3x8 top rim [4..12, 17..20, 4..12]
+                                EmitBox6FullUV(mRimTop, mRimBot, mRimSide, mRimSide, mRimSide, mRimSide, new Vec3(xm - 4*px, ym - 4*px, z1 + px), new Vec3(xm + 4*px, ym + 4*px, z1 + 4*px));
+                            }
+                            else
+                            {
+                                int mPot = _cat.GetFaceMat(bs, 2, false);
+                                EmitBox(mPot, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z1));
+                                EmitBox(mPot, new Vec3(xm - 4*px, ym - 4*px, z1 + px), new Vec3(xm + 4*px, ym + 4*px, z1 + 4*px));
+                            }
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z1), MatIdx = MaterialCatalog.CMAT_ROCK });
                         }
                         else if (n == "minecraft:pink_petals" || n == "minecraft:leaf_litter" || n == "minecraft:wildflowers")
@@ -2043,6 +2193,188 @@ namespace Mc2Iw4x.Geometry
                         emitLocalBox(0, 0, 0, 1, 1, 1, fm, orientTop);
                     }
                 }
+
+                // 2b2. Item Displays (minecraft:item_display - 3D voxel-extruded 2D items + 3D block items!)
+                foreach (var ide in _vol.ItemDisplays)
+                {
+                    if (string.IsNullOrEmpty(ide.ItemId) || ide.ItemId == "minecraft:air") continue;
+                    _curEmissive = false;
+                    float yawRad = -ide.Yaw * (float)Math.PI / 180.0f;
+                    float cosY = (float)Math.Cos(yawRad), sinY = (float)Math.Sin(yawRad);
+                    float pitRad = ide.Pitch * (float)Math.PI / 180.0f;
+                    float cosP = (float)Math.Cos(pitRad), sinP = (float)Math.Sin(pitRad);
+
+                    Func<Vec3, Vec3> xformItem = lp =>
+                    {
+                        Vec3 mp;
+                        if (ide.Matrix16 != null && ide.Matrix16.Length >= 16)
+                        {
+                            var m = ide.Matrix16;
+                            mp = new Vec3(
+                                m[0]*lp.X + m[1]*lp.Y + m[2]*lp.Z + m[3],
+                                m[4]*lp.X + m[5]*lp.Y + m[6]*lp.Z + m[7],
+                                m[8]*lp.X + m[9]*lp.Y + m[10]*lp.Z + m[11]);
+                        }
+                        else
+                        {
+                            Vec3 p1 = quatRot(ide.RightRot, lp);
+                            Vec3 p2 = new Vec3(p1.X * ide.Sx, p1.Y * ide.Sy, p1.Z * ide.Sz);
+                            Vec3 p3 = quatRot(ide.LeftRot, p2);
+                            mp = new Vec3(p3.X + ide.Tx, p3.Y + ide.Ty, p3.Z + ide.Tz);
+                        }
+                        if (Math.Abs(ide.Pitch) > 1e-3f)
+                            mp = new Vec3(mp.X, mp.Y * cosP - mp.Z * sinP, mp.Y * sinP + mp.Z * cosP);
+                        if (Math.Abs(ide.Yaw) > 1e-3f)
+                            mp = new Vec3(mp.X * cosY + mp.Z * sinY, mp.Y, -mp.X * sinY + mp.Z * cosY);
+                        return new Vec3(MxToWx(ide.X + mp.X), MzToWy(ide.Z + mp.Z), MyToWz(ide.Y + mp.Y));
+                    };
+
+                    string shortItem = ide.ItemId.StartsWith("minecraft:") ? ide.ItemId.Substring(10) : ide.ItemId;
+                    string itemTexKey = "item_" + shortItem;
+                    if (_cat.HasTexture(itemTexKey))
+                    {
+                        int mItem = _cat.RegisterItemDisplayMat(itemTexKey);
+                        byte[] rawRgba = _cat.TexLoader.LoadPngRGBAFull(itemTexKey, out int iw, out int ih);
+                        if (ih > iw && iw > 0) ih = iw;
+                        float hz = 1f / 32f; // 1px thick centered at z=0 ([-1/32..+1/32])
+
+                        // Front (+Z_local) and Back (-Z_local) item faces spanning [-0.5..+0.5]
+                        Action<Vec3, Vec3, Vec3, Vec3, float, float, float, float, float, float, float, float, Vec3> emitOriented =
+                            (pa, pb, pc, pd, ua, va, ub, vb, uc, vc, ud, vd, refOut) =>
+                            {
+                                Vec3 nrm = Vec3.Cross(pb - pa, pd - pa);
+                                if (Vec3.Dot(nrm, refOut) < 0f)
+                                    EmitQuadExactUV(mItem, pb, pa, pd, pc, ub, vb, ua, va, ud, vd, uc, vc, (nrm * -1f).Normalized());
+                                else
+                                    EmitQuadExactUV(mItem, pa, pb, pc, pd, ua, va, ub, vb, uc, vc, ud, vd, nrm.Normalized());
+                            };
+
+                        Vec3 ctrW = xformItem(new Vec3(0, 0, 0));
+                        Vec3 outFront = (xformItem(new Vec3(0, 0, hz)) - ctrW).Normalized();
+                        Vec3 outBack = outFront * -1f;
+
+                        // Front face (z = +hz)
+                        emitOriented(
+                            xformItem(new Vec3(-0.5f, -0.5f, hz)), xformItem(new Vec3(0.5f, -0.5f, hz)),
+                            xformItem(new Vec3(0.5f, 0.5f, hz)),   xformItem(new Vec3(-0.5f, 0.5f, hz)),
+                            0, 1, 1, 1, 1, 0, 0, 0, outFront);
+                        // Back face (z = -hz)
+                        emitOriented(
+                            xformItem(new Vec3(0.5f, -0.5f, -hz)),  xformItem(new Vec3(-0.5f, -0.5f, -hz)),
+                            xformItem(new Vec3(-0.5f, 0.5f, -hz)),  xformItem(new Vec3(0.5f, 0.5f, -hz)),
+                            1, 1, 0, 1, 0, 0, 1, 0, outBack);
+
+                        // True 3D pixel silhouette extrusion (only boundary edges of opaque pixels -> chunky 3D books/tools!)
+                        if (iw > 0 && iw <= 32 && ih > 0 && ih <= 32)
+                        {
+                            Func<int, int, bool> isOpaque = (px2, py2) =>
+                                px2 >= 0 && px2 < iw && py2 >= 0 && py2 < ih && rawRgba[(py2 * iw + px2) * 4 + 3] >= 128;
+                            Vec3 outRight = (xformItem(new Vec3(0.5f, 0, 0)) - ctrW).Normalized();
+                            Vec3 outUp = (xformItem(new Vec3(0, 0.5f, 0)) - ctrW).Normalized();
+
+                            for (int py2 = 0; py2 < ih; py2++)
+                            {
+                                float lyTop = 0.5f - (float)py2 / ih;
+                                float lyBot = 0.5f - (float)(py2 + 1) / ih;
+                                float vMid = (py2 + 0.5f) / ih;
+                                for (int px2 = 0; px2 < iw; px2++)
+                                {
+                                    if (!isOpaque(px2, py2)) continue;
+                                    float lx0 = -0.5f + (float)px2 / iw;
+                                    float lx1 = -0.5f + (float)(px2 + 1) / iw;
+                                    float uMid = (px2 + 0.5f) / iw;
+
+                                    if (!isOpaque(px2 - 1, py2)) // Left edge (-X)
+                                        emitOriented(xformItem(new Vec3(lx0, lyBot, -hz)), xformItem(new Vec3(lx0, lyBot, hz)), xformItem(new Vec3(lx0, lyTop, hz)), xformItem(new Vec3(lx0, lyTop, -hz)), uMid, vMid, uMid, vMid, uMid, vMid, uMid, vMid, outRight * -1f);
+                                    if (!isOpaque(px2 + 1, py2)) // Right edge (+X)
+                                        emitOriented(xformItem(new Vec3(lx1, lyBot, hz)), xformItem(new Vec3(lx1, lyBot, -hz)), xformItem(new Vec3(lx1, lyTop, -hz)), xformItem(new Vec3(lx1, lyTop, hz)), uMid, vMid, uMid, vMid, uMid, vMid, uMid, vMid, outRight);
+                                    if (!isOpaque(px2, py2 - 1)) // Top edge (+Y)
+                                        emitOriented(xformItem(new Vec3(lx0, lyTop, hz)), xformItem(new Vec3(lx1, lyTop, hz)), xformItem(new Vec3(lx1, lyTop, -hz)), xformItem(new Vec3(lx0, lyTop, -hz)), uMid, vMid, uMid, vMid, uMid, vMid, uMid, vMid, outUp);
+                                    if (!isOpaque(px2, py2 + 1)) // Bottom edge (-Y)
+                                        emitOriented(xformItem(new Vec3(lx0, lyBot, -hz)), xformItem(new Vec3(lx1, lyBot, -hz)), xformItem(new Vec3(lx1, lyBot, hz)), xformItem(new Vec3(lx0, lyBot, hz)), uMid, vMid, uMid, vMid, uMid, vMid, uMid, vMid, outUp * -1f);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // 3D Block item (centered [-0.5..+0.5]^3)
+                        var bState = new BlockState { Name = ide.ItemId.Contains(":") ? ide.ItemId : ("minecraft:" + ide.ItemId), Facing = "north", Axis = "y", Layers = 1 };
+                        var c = new Vec3[2, 2, 2];
+                        Vec3 ctr = new Vec3(0, 0, 0);
+                        float[] hs = { -0.5f, 0.5f };
+                        for (int ix = 0; ix < 2; ix++)
+                            for (int iy = 0; iy < 2; iy++)
+                                for (int iz = 0; iz < 2; iz++)
+                                {
+                                    c[ix, iy, iz] = xformItem(new Vec3(hs[ix], hs[iy], hs[iz]));
+                                    ctr = ctr + c[ix, iy, iz] * 0.125f;
+                                }
+                        Action<int, Vec3, Vec3, Vec3, Vec3> emitF = (fi, a, b, cc, d) =>
+                        {
+                            int mat = _cat.GetFaceMat(bState, fi, false);
+                            if (mat < 0) return;
+                            Vec3 fc = (a + b + cc + d) * 0.25f;
+                            Vec3 nrm = Vec3.Cross(b - a, d - a);
+                            bool flip = Vec3.Dot(nrm, fc - ctr) < 0f;
+                            Vec3 qa = flip ? b : a, qb = flip ? a : b, qc = flip ? d : cc, qd = flip ? cc : d;
+                            EmitQuadExactUV(mat, qa, qb, qc, qd, 0, 1, 1, 1, 1, 0, 0, 0, (flip ? (nrm * -1f) : nrm).Normalized());
+                        };
+                        emitF(0, c[0, 1, 1], c[1, 1, 1], c[1, 1, 0], c[0, 1, 0]);
+                        emitF(1, c[0, 0, 0], c[1, 0, 0], c[1, 0, 1], c[0, 0, 1]);
+                        emitF(2, c[1, 0, 1], c[1, 0, 0], c[1, 1, 0], c[1, 1, 1]);
+                        emitF(3, c[0, 0, 0], c[0, 0, 1], c[0, 1, 1], c[0, 1, 0]);
+                        emitF(4, c[1, 0, 0], c[0, 0, 0], c[0, 1, 0], c[1, 1, 0]);
+                        emitF(5, c[0, 0, 1], c[1, 0, 1], c[1, 1, 1], c[0, 1, 1]);
+                    }
+                }
+
+                // 2b3. Text Displays (minecraft:text_display - crisp rendered floating/mounted text!)
+                foreach (var tde in _vol.TextDisplays)
+                {
+                    if (string.IsNullOrWhiteSpace(tde.Text)) continue;
+                    _curEmissive = true; _curEmR = 1f; _curEmG = 1f; _curEmB = 1f;
+                    int mText = _cat.RegisterTextDisplayMat(tde, out float wb, out float hb);
+                    float yawRad = -tde.Yaw * (float)Math.PI / 180.0f;
+                    float cosY = (float)Math.Cos(yawRad), sinY = (float)Math.Sin(yawRad);
+                    float pitRad = tde.Pitch * (float)Math.PI / 180.0f;
+                    float cosP = (float)Math.Cos(pitRad), sinP = (float)Math.Sin(pitRad);
+
+                    Func<Vec3, Vec3> xformText = lp =>
+                    {
+                        Vec3 mp;
+                        if (tde.Matrix16 != null && tde.Matrix16.Length >= 16)
+                        {
+                            var m = tde.Matrix16;
+                            mp = new Vec3(
+                                m[0]*lp.X + m[1]*lp.Y + m[2]*lp.Z + m[3],
+                                m[4]*lp.X + m[5]*lp.Y + m[6]*lp.Z + m[7],
+                                m[8]*lp.X + m[9]*lp.Y + m[10]*lp.Z + m[11]);
+                        }
+                        else
+                        {
+                            Vec3 p1 = quatRot(tde.RightRot, lp);
+                            Vec3 p2 = new Vec3(p1.X * tde.Sx, p1.Y * tde.Sy, p1.Z * tde.Sz);
+                            Vec3 p3 = quatRot(tde.LeftRot, p2);
+                            mp = new Vec3(p3.X + tde.Tx, p3.Y + tde.Ty, p3.Z + tde.Tz);
+                        }
+                        if (Math.Abs(tde.Pitch) > 1e-3f)
+                            mp = new Vec3(mp.X, mp.Y * cosP - mp.Z * sinP, mp.Y * sinP + mp.Z * cosP);
+                        if (Math.Abs(tde.Yaw) > 1e-3f)
+                            mp = new Vec3(mp.X * cosY + mp.Z * sinY, mp.Y, -mp.X * sinY + mp.Z * cosY);
+                        return new Vec3(MxToWx(tde.X + mp.X), MzToWy(tde.Z + mp.Z), MyToWz(tde.Y + mp.Y));
+                    };
+
+                    // Text display local plane: centered horizontally [-wb/2..+wb/2], anchored at bottom [0..hb]
+                    float hw = wb * 0.5f;
+                    Vec3 p0 = xformText(new Vec3(-hw, 0f, 0f));
+                    Vec3 p1 = xformText(new Vec3( hw, 0f, 0f));
+                    Vec3 p2 = xformText(new Vec3( hw, hb, 0f));
+                    Vec3 p3 = xformText(new Vec3(-hw, hb, 0f));
+                    Vec3 nrm = Vec3.Cross(p1 - p0, p3 - p0).Normalized();
+                    EmitQuadExactUV(mText, p0, p1, p2, p3, 0, 1, 1, 1, 1, 0, 0, 0, nrm);
+                }
+                _curEmissive = false;
             }
 
             // 2c. Waterlogged block fluid overlay (Z-fight-free, exact quadrant stair-wall check, seamless height-step walls!)

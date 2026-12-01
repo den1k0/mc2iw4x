@@ -60,8 +60,12 @@ namespace Mc2Iw4x.Textures
                     string key = null;
                     if (entry.FullName.StartsWith("assets/minecraft/textures/block/", StringComparison.OrdinalIgnoreCase))
                         key = Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/item/", StringComparison.OrdinalIgnoreCase))
+                        key = "item_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/particle/", StringComparison.OrdinalIgnoreCase))
                         key = "particle_" + Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/decorated_pot/", StringComparison.OrdinalIgnoreCase))
+                        key = "dpot_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/painting/", StringComparison.OrdinalIgnoreCase))
                         key = "painting_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/chest/", StringComparison.OrdinalIgnoreCase))
