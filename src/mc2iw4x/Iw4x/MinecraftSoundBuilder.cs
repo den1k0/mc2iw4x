@@ -437,5 +437,91 @@ namespace Mc2Iw4x.Iw4x
                 log?.Invoke($"Generated {packedAliases.Count} 20Hz Minecraft /playsound loops for {sounds.Count(s => !string.IsNullOrEmpty(s.Alias))} command blocks");
             return packedAliases;
         }
+
+        private static byte[] RenderOneShotWav(float[] pcm)
+        {
+            int n = Math.Min(pcm.Length, TargetRate * 2);
+            float peak = 0.0001f;
+            for (int i = 0; i < n; i++) { float a = Math.Abs(pcm[i]); if (a > peak) peak = a; }
+            float norm = 0.88f / peak;
+            using (var ms = new MemoryStream(44 + n * 2))
+            using (var bw = new BinaryWriter(ms))
+            {
+                int dataBytes = n * 2;
+                bw.Write(Encoding.ASCII.GetBytes("RIFF"));
+                bw.Write(36 + dataBytes);
+                bw.Write(Encoding.ASCII.GetBytes("WAVE"));
+                bw.Write(Encoding.ASCII.GetBytes("fmt "));
+                bw.Write(16);
+                bw.Write((short)1);
+                bw.Write((short)1);
+                bw.Write(TargetRate);
+                bw.Write(TargetRate * 2);
+                bw.Write((short)2);
+                bw.Write((short)16);
+                bw.Write(Encoding.ASCII.GetBytes("data"));
+                bw.Write(dataBytes);
+                for (int i = 0; i < n; i++)
+                {
+                    int s16 = (int)Math.Round(pcm[i] * norm * 32767f);
+                    if (s16 > 32767) s16 = 32767;
+                    if (s16 < -32768) s16 = -32768;
+                    bw.Write((short)s16);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        private static string BuildOneShotSoundAliasJson(string alias, string wavRel, float vol, float distMin, float distMax)
+        {
+            // Bit 0 (1) in flags is looping; 1700 = non-looping 3D loaded_sound!
+            return BuildLoopSoundAliasJson(alias, wavRel, vol, distMin, distMax).Replace("\"flags\": 1701,", "\"flags\": 1700,");
+        }
+
+        public static List<string> GenerateRedstoneSounds(MapBuildConfig cfg, string modSrc, Action<string> log = null)
+        {
+            var packed = new List<string>();
+            string assetsDir = FindMinecraftAssetsDir(cfg.MinecraftJarPath);
+            if (assetsDir == null) return packed;
+            var assetIndex = LoadAssetIndex(assetsDir);
+            if (!assetIndex.TryGetValue("minecraft/sounds.json", out string soundsJsonPath)) return packed;
+
+            var defs = new (string Alias, string EventId, float Pitch, float Vol)[]
+            {
+                ("mc_rs_btn_on",     "block.stone_button.click_on",  1.0f, 0.72f),
+                ("mc_rs_btn_off",    "block.stone_button.click_off", 0.9f, 0.65f),
+                ("mc_rs_iron_open",  "block.iron_door.open",         1.0f, 0.78f),
+                ("mc_rs_iron_close", "block.iron_door.close",        1.0f, 0.78f),
+                ("mc_rs_wood_open",  "block.wooden_door.open",       1.0f, 0.75f),
+                ("mc_rs_wood_close", "block.wooden_door.close",      1.0f, 0.75f)
+            };
+
+            using (var doc = JsonDocument.Parse(File.ReadAllText(soundsJsonPath)))
+            {
+                var root = doc.RootElement;
+                Directory.CreateDirectory(Path.Combine(modSrc, "loaded_sound", "mc_cmd"));
+                Directory.CreateDirectory(Path.Combine(modSrc, "sounds"));
+
+                foreach (var d in defs)
+                {
+                    var entries = ResolveSoundEvent(root, d.EventId);
+                    float[] pcm = null;
+                    foreach (var e in entries)
+                    {
+                        string key = "minecraft/sounds/" + e.OggRel + ".ogg";
+                        if (!assetIndex.TryGetValue(key, out string oggPath)) continue;
+                        try { pcm = DecodeOggMonoResampled(oggPath, d.Pitch * e.PitchMul); } catch { }
+                        if (pcm != null) break;
+                    }
+                    if (pcm == null) continue;
+                    string wavRel = $"mc_cmd/{d.Alias}.wav";
+                    File.WriteAllBytes(Path.Combine(modSrc, "loaded_sound", "mc_cmd", d.Alias + ".wav"), RenderOneShotWav(pcm));
+                    File.WriteAllText(Path.Combine(modSrc, "sounds", d.Alias + ".json"), BuildOneShotSoundAliasJson(d.Alias, wavRel, d.Vol, 48f, 460f), Encoding.ASCII);
+                    packed.Add(d.Alias);
+                }
+            }
+            if (packed.Count > 0) log?.Invoke($"Generated {packed.Count} Minecraft redstone button/door sound effects");
+            return packed;
+        }
     }
 }

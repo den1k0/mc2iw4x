@@ -19,6 +19,7 @@ namespace Mc2Iw4x.Geometry
         public int[] SurfBaseIdx { get; set; }
         public Bounds[] SurfBounds { get; set; }
         public int OpaqueSurfCount { get; set; }
+        public int StaticWorldSurfCount { get; set; }
         public int SkySurfIndex { get; set; }
         public Bounds WorldBounds { get; set; }
         public float BxMin, BxMax, ByMin, ByMax, BzMin, BzMax;
@@ -27,6 +28,7 @@ namespace Mc2Iw4x.Geometry
         public List<ColBox> LavaBoxes { get; } = new List<ColBox>();
         public List<ColBox> WaterBoxes { get; } = new List<ColBox>();
         public List<SoundEmitter> SoundEmitters { get; } = new List<SoundEmitter>();
+        public List<DynamicSubmodel> DynSubmodels { get; } = new List<DynamicSubmodel>();
         public WorldLighter Lighter { get; set; }
         public List<BspPlane> BspPlanes { get; } = new List<BspPlane>();
         public List<BspNode> BspNodes { get; } = new List<BspNode>();
@@ -45,6 +47,8 @@ namespace Mc2Iw4x.Geometry
         private readonly Vec3 _sunDir = new Vec3(-0.62f, 0.48f, 0.62f).Normalized();
 
         private readonly Dictionary<int, SurfAcc> _surfByMat = new Dictionary<int, SurfAcc>();
+        private Dictionary<int, SurfAcc> _dynSurfOverride;
+        private Vec3 _dynPivot;
         private readonly List<ColBox> _extraColBoxes = new List<ColBox>();
         private WorldLighter _lighter;
         private bool _curEmissive;
@@ -121,10 +125,11 @@ namespace Mc2Iw4x.Geometry
 
         private SurfAcc GetSurf(int matIdx)
         {
-            if (!_surfByMat.TryGetValue(matIdx, out SurfAcc s))
+            var dict = _dynSurfOverride ?? _surfByMat;
+            if (!dict.TryGetValue(matIdx, out SurfAcc s))
             {
                 s = new SurfAcc { MatIdx = matIdx };
-                _surfByMat[matIdx] = s;
+                dict[matIdx] = s;
             }
             return s;
         }
@@ -141,12 +146,14 @@ namespace Mc2Iw4x.Geometry
             Vec3[] pts = { a, b, c, d };
             float[] us = { ua, ub, uc, ud };
             float[] vs = { va, vb, vc, vd };
+            bool isDyn = _dynSurfOverride != null;
             for (int i = 0; i < 4; i++)
             {
-                Vec3 p = pts[i];
+                Vec3 wp = pts[i];
+                Vec3 p = isDyn ? (wp - _dynPivot) : wp;
                 sa.Verts.Add(new WorldVert
                 {
-                    Pos = p, BinormalSign = 1.0f, Color = ComputeVertexColor(p, n),
+                    Pos = p, BinormalSign = 1.0f, Color = ComputeVertexColor(wp, n),
                     U = us[i], V = vs[i], LmU = 0.5f, LmV = 0.5f, Normal = pn, Tangent = pt
                 });
                 if (p.X < sa.Min.X) sa.Min.X = p.X; if (p.Y < sa.Min.Y) sa.Min.Y = p.Y; if (p.Z < sa.Min.Z) sa.Min.Z = p.Z;
@@ -284,7 +291,8 @@ namespace Mc2Iw4x.Geometry
 
                         bool isPillar = MaterialCatalog.IsAxisPillar(bs.Name);
                         bool isDir6 = bs.Name == "minecraft:piston" || bs.Name == "minecraft:sticky_piston" ||
-                                      bs.Name == "minecraft:command_block" || bs.Name == "minecraft:repeating_command_block" || bs.Name == "minecraft:chain_command_block";
+                                      bs.Name == "minecraft:command_block" || bs.Name == "minecraft:repeating_command_block" || bs.Name == "minecraft:chain_command_block" ||
+                                      bs.Name.EndsWith("shulker_box");
                         bool useDirUV = (isPillar && (bs.Axis == "x" || bs.Axis == "z")) || isDir6;
                         Vec3 topDir = new Vec3(0, 0, 1);
                         if (isPillar)
@@ -324,11 +332,15 @@ namespace Mc2Iw4x.Geometry
                             emitCubeFace(_cat.GetFaceMat(bs, 5, snowyAbove), new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), new Vec3(0, -1, 0));
                     }
 
+            // 1b. Discover interactive redstone mechanisms (buttons & pressure plates -> doors & trapdoors)
+            var dynBlockKeys = BuildRedstoneMechanisms(res, world, WX, WY, WZ, log);
+
             // 2. Non-cube, transparent, directional, and detailed 3D Minecraft blocks
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < WY; y++)
                     for (int z = 0; z < WZ; z++)
                     {
+                        if (dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
                         var bs = world[x, y, z];
                         string n = bs.Name;
                         if (MaterialCatalog.IsAirLike(n) || n == "minecraft:barrier" || MaterialCatalog.IsFullOpaqueCube(bs)) continue;
@@ -790,7 +802,11 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty0, tz0), new Vec3(tx0, ty0, tz1), new Vec3(tx0, ty1, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(-1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(tx0, ty0, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty0, tz1), new Vec3(tx0, ty0, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, -1, 0));
                                 EmitQuadExactUV(m, new Vec3(tx1, ty1, tz0), new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty1, tz1), new Vec3(tx1, ty1, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 1, 0));
-                                _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, (bs.Half == "top") ? (z1 - th) : z0), Max = new Vec3(x1, y1, (bs.Half == "top") ? z1 : (z0 + th)), MatIdx = cm });
+                                // Prevent prone-crawling under 1-block-high closed top trapdoors (when floor is directly below at y-1)
+                                bool blockBelowSolid = (y - 1 >= 0) && !MaterialCatalog.IsAirLike(world[x, y - 1, z].Name) && !MaterialCatalog.IsCrossPlant(world[x, y - 1, z].Name);
+                                float colZ0 = (bs.Half == "top") ? (blockBelowSolid ? z0 : (z1 - th)) : z0;
+                                float colZ1 = (bs.Half == "top") ? z1 : (z0 + th);
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, colZ0), Max = new Vec3(x1, y1, colZ1), MatIdx = cm });
                             }
                             else
                             {
@@ -1926,15 +1942,18 @@ namespace Mc2Iw4x.Geometry
                         }
                         else if (n == "minecraft:piston_head")
                         {
-                            int mFace = _cat.GetFaceMat(bs, 0, false), mWood = _cat.GetFaceMat(bs, 2, false);
+                            int mFace = _cat.GetFaceMat(bs, 0, false);
+                            int mBack = _cat.RegisterMinecraftMat("piston_top", "piston_top", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                            int mRim  = _cat.RegisterSubRectMat("piston_head_rim", "piston_side", 0, 0, 16, 4, 21);
+                            int mArm  = _cat.RegisterSubRectRotated90Mat("piston_arm_wood", "piston_side", 0, 0, 16, 4, 21);
                             float pth = 4*px, r = 2*px;
                             string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
-                            if (fc == "up")         { EmitBox6(mFace, mWood, mWood, mWood, mWood, mWood, new Vec3(x0, y0, z1 - pth), new Vec3(x1, y1, z1)); EmitBox(mWood, new Vec3(xm - r, ym - r, z0), new Vec3(xm + r, ym + r, z1 - pth)); }
-                            else if (fc == "down")  { EmitBox6(mWood, mFace, mWood, mWood, mWood, mWood, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + pth)); EmitBox(mWood, new Vec3(xm - r, ym - r, z0 + pth), new Vec3(xm + r, ym + r, z1)); }
-                            else if (fc == "east")  { EmitBox6(mWood, mWood, mFace, mWood, mWood, mWood, new Vec3(x1 - pth, y0, z0), new Vec3(x1, y1, z1)); EmitBox(mWood, new Vec3(x0, ym - r, zm - r), new Vec3(x1 - pth, ym + r, zm + r)); }
-                            else if (fc == "west")  { EmitBox6(mWood, mWood, mWood, mFace, mWood, mWood, new Vec3(x0, y0, z0), new Vec3(x0 + pth, y1, z1)); EmitBox(mWood, new Vec3(x0 + pth, ym - r, zm - r), new Vec3(x1, ym + r, zm + r)); }
-                            else if (fc == "north") { EmitBox6(mWood, mWood, mWood, mWood, mWood, mFace, new Vec3(x0, y1 - pth, z0), new Vec3(x1, y1, z1)); EmitBox(mWood, new Vec3(xm - r, y0, zm - r), new Vec3(xm + r, y1 - pth, zm + r)); }
-                            else                    { EmitBox6(mWood, mWood, mWood, mWood, mFace, mWood, new Vec3(x0, y0, z0), new Vec3(x1, y0 + pth, z1)); EmitBox(mWood, new Vec3(xm - r, y0 + pth, zm - r), new Vec3(xm + r, y1, zm + r)); }
+                            if (fc == "up")         { EmitBox6FullUV(mFace, mBack, mRim, mRim, mRim, mRim, new Vec3(x0, y0, z1 - pth), new Vec3(x1, y1, z1)); EmitBox6FullUV(mArm, mArm, mArm, mArm, mArm, mArm, new Vec3(xm - r, ym - r, z0 - pth), new Vec3(xm + r, ym + r, z1 - pth)); }
+                            else if (fc == "down")  { EmitBox6FullUV(mBack, mFace, mRim, mRim, mRim, mRim, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + pth)); EmitBox6FullUV(mArm, mArm, mArm, mArm, mArm, mArm, new Vec3(xm - r, ym - r, z0 + pth), new Vec3(xm + r, ym + r, z1 + pth)); }
+                            else if (fc == "east")  { EmitBox6FullUV(mRim, mRim, mFace, mBack, mRim, mRim, new Vec3(x1 - pth, y0, z0), new Vec3(x1, y1, z1)); EmitBox6FullUV(mArm, mArm, mArm, mArm, mArm, mArm, new Vec3(x0 - pth, ym - r, zm - r), new Vec3(x1 - pth, ym + r, zm + r)); }
+                            else if (fc == "west")  { EmitBox6FullUV(mRim, mRim, mBack, mFace, mRim, mRim, new Vec3(x0, y0, z0), new Vec3(x0 + pth, y1, z1)); EmitBox6FullUV(mArm, mArm, mArm, mArm, mArm, mArm, new Vec3(x0 + pth, ym - r, zm - r), new Vec3(x1 + pth, ym + r, zm + r)); }
+                            else if (fc == "north") { EmitBox6FullUV(mRim, mRim, mRim, mRim, mBack, mFace, new Vec3(x0, y1 - pth, z0), new Vec3(x1, y1, z1)); EmitBox6FullUV(mArm, mArm, mArm, mArm, mArm, mArm, new Vec3(xm - r, y0 - pth, zm - r), new Vec3(xm + r, y1 - pth, zm + r)); }
+                            else                    { EmitBox6FullUV(mRim, mRim, mRim, mRim, mFace, mBack, new Vec3(x0, y0, z0), new Vec3(x1, y0 + pth, z1)); EmitBox6FullUV(mArm, mArm, mArm, mArm, mArm, mArm, new Vec3(xm - r, y0 + pth, zm - r), new Vec3(xm + r, y1 + pth, zm + r)); }
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = MaterialCatalog.CMAT_WOOD });
                         }
                         else if (n == "minecraft:decorated_pot")
@@ -2136,7 +2155,7 @@ namespace Mc2Iw4x.Geometry
                     Vec3 orientTop = new Vec3(0, 0, 0);
                     if (bdn == "minecraft:piston" || bdn == "minecraft:sticky_piston" || bdn == "minecraft:barrel" ||
                         bdn == "minecraft:dispenser" || bdn == "minecraft:dropper" || bdn == "minecraft:observer" ||
-                        bdn == "minecraft:crafter" || bdn.EndsWith("command_block"))
+                        bdn == "minecraft:crafter" || bdn.EndsWith("command_block") || bdn.EndsWith("shulker_box"))
                     {
                         string fc = string.IsNullOrEmpty(bd.State.Facing) ? "up" : bd.State.Facing;
                         orientTop = (fc == "up") ? dirY : (fc == "down" ? dirY * -1f : (fc == "east" ? dirX : (fc == "west" ? dirX * -1f : (fc == "north" ? dirZ * -1f : dirZ))));
@@ -2820,9 +2839,19 @@ namespace Mc2Iw4x.Geometry
                 var md = _cat.Materials[sf.MatIdx];
                 if (md.IsTransparent && !md.IsCutout && !md.IsSky) res.Surfaces.Add(sf);
             }
+            res.StaticWorldSurfCount = res.Surfaces.Count;
+
+            // Append dynamic brushmodel surfaces AFTER static world surfaces (each GfxBrushModel indexes its own range!)
+            foreach (var dm in res.DynSubmodels)
+            {
+                dm.FirstSurfIdx = res.Surfaces.Count;
+                foreach (var sf in dm.Surfaces)
+                    if (sf.Indices.Count > 0) res.Surfaces.Add(sf);
+                dm.SurfCount = res.Surfaces.Count - dm.FirstSurfIdx;
+            }
 
             res.SkySurfIndex = 0;
-            for (int i = 0; i < res.Surfaces.Count; i++)
+            for (int i = 0; i < res.StaticWorldSurfCount; i++)
                 if (_cat.Materials[res.Surfaces[i].MatIdx].IsSky) { res.SkySurfIndex = i; break; }
 
             res.WorldBounds = Bounds.FromMinMax(new Vec3(skyX0 - 64, skyY0 - 64, skyZ0 - 64), new Vec3(skyX1 + 64, skyY1 + 64, skyZ1 + 64));
@@ -2898,6 +2927,425 @@ namespace Mc2Iw4x.Geometry
             res.BspNodes[nodeIdx].Left = BuildBspRec(res, front, depth + 1);
             res.BspNodes[nodeIdx].Right = BuildBspRec(res, back, depth + 1);
             return nodeIdx;
+        }
+
+        private HashSet<int> BuildRedstoneMechanisms(MeshBuildResult res, BlockState[,,] world, int WX, int WY, int WZ, Action<string> log)
+        {
+            var dynKeys = new HashSet<int>();
+            var triggers = new List<(int x, int y, int z, bool isPlate, List<(int tx, int ty, int tz, bool isDoor)> targets)>();
+
+            Func<int, int, int, bool> inB = (ix, iy, iz) => ix >= 0 && ix < WX && iy >= 0 && iy < WY && iz >= 0 && iz < WZ;
+            int[] ddx = { 1, -1, 0, 0, 0, 0 };
+            int[] ddy = { 0, 0, 1, -1, 0, 0 };
+            int[] ddz = { 0, 0, 0, 0, 1, -1 };
+
+            for (int x = 0; x < WX; x++)
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                    {
+                        var bs = world[x, y, z];
+                        string n = bs.Name;
+                        bool isBtn = n.EndsWith("_button");
+                        bool isPlt = n.EndsWith("_pressure_plate");
+                        if (!isBtn && !isPlt) continue;
+
+                        var linkedSet = new HashSet<int>();
+                        var linkedList = new List<(int tx, int ty, int tz, bool isDoor)>();
+                        var visited = new HashSet<int>();
+                        var q = new Queue<(int px, int py, int pz, int dist, bool isWire)>();
+
+                        Action<int, int, int, int, bool> enq = (qx, qy, qz, d, isW) =>
+                        {
+                            if (!inB(qx, qy, qz) || d > 15) return;
+                            int k = _vol.BlockKey(qx, qy, qz);
+                            if (visited.Add(k)) q.Enqueue((qx, qy, qz, d, isW));
+                        };
+
+                        enq(x, y, z, 0, false);
+                        // Also strongly power the attached support block (real Minecraft redstone rule!)
+                        int sx = x, sy = y, sz = z;
+                        if (isPlt || bs.Face == "floor") sy = y - 1;
+                        else if (bs.Face == "ceiling") sy = y + 1;
+                        else
+                        {
+                            if (bs.Facing == "east") sx = x - 1;
+                            else if (bs.Facing == "west") sx = x + 1;
+                            else if (bs.Facing == "north") sz = z + 1;
+                            else sz = z - 1;
+                        }
+                        enq(sx, sy, sz, 0, false);
+
+                        while (q.Count > 0)
+                        {
+                            var cur = q.Dequeue();
+                            for (int di = 0; di < 6; di++)
+                            {
+                                int nx = cur.px + ddx[di], ny = cur.py + ddy[di], nz = cur.pz + ddz[di];
+                                if (!inB(nx, ny, nz)) continue;
+                                var nb = world[nx, ny, nz];
+                                string nn = nb.Name;
+                                if (MaterialCatalog.IsDoor(nn))
+                                {
+                                    int ly = (nb.Half == "upper" && ny > 0 && MaterialCatalog.IsDoor(world[nx, ny - 1, nz].Name)) ? (ny - 1) : ny;
+                                    int dk = _vol.BlockKey(nx, ly, nz);
+                                    if (linkedSet.Add(dk))
+                                    {
+                                        linkedList.Add((nx, ly, nz, true));
+                                        // Also link adjacent double-door twin!
+                                        for (int ti = 0; ti < 4; ti++)
+                                        {
+                                            int tx2 = nx + ddx[ti < 2 ? ti : 4 + (ti - 2)];
+                                            int tz2 = nz + ddz[ti < 2 ? ti : 4 + (ti - 2)];
+                                            if (inB(tx2, ly, tz2) && MaterialCatalog.IsDoor(world[tx2, ly, tz2].Name) &&
+                                                world[tx2, ly, tz2].Facing == world[nx, ly, nz].Facing)
+                                            {
+                                                int dk2 = _vol.BlockKey(tx2, ly, tz2);
+                                                if (linkedSet.Add(dk2)) linkedList.Add((tx2, ly, tz2, true));
+                                            }
+                                        }
+                                    }
+                                }
+                                else if (MaterialCatalog.IsTrapdoor(nn))
+                                {
+                                    int tk = _vol.BlockKey(nx, ny, nz);
+                                    if (linkedSet.Add(tk)) linkedList.Add((nx, ny, nz, false));
+                                }
+                                else if (nn == "minecraft:redstone_wire" || nn == "minecraft:repeater" || nn == "minecraft:comparator")
+                                {
+                                    enq(nx, ny, nz, cur.dist + 1, true);
+                                    if (nn == "minecraft:redstone_wire" && ny > 0 && MaterialCatalog.IsFullOpaqueCube(world[nx, ny - 1, nz]))
+                                        enq(nx, ny - 1, nz, cur.dist + 1, false);
+                                }
+                            }
+                        }
+
+                        if (linkedList.Count > 0)
+                            triggers.Add((x, y, z, isPlt, linkedList));
+                    }
+
+            if (triggers.Count == 0) return dynKeys;
+
+            float px = _s / 16.0f;
+            float eps = 0.08f;
+            float th = 3.0f * px;
+            float eU = 3f / 16f;
+            var moverIdxByKey = new Dictionary<int, int>();
+
+            Func<Vec3, Dictionary<int, SurfAcc>, List<ColBox>, Bounds> finalizeSub = (pivot, surfMap, cols) =>
+            {
+                Vec3 mn = new Vec3(1e9f, 1e9f, 1e9f), mx = new Vec3(-1e9f, -1e9f, -1e9f);
+                foreach (var s in surfMap.Values)
+                {
+                    if (s.Min.X < mn.X) mn.X = s.Min.X; if (s.Min.Y < mn.Y) mn.Y = s.Min.Y; if (s.Min.Z < mn.Z) mn.Z = s.Min.Z;
+                    if (s.Max.X > mx.X) mx.X = s.Max.X; if (s.Max.Y > mx.Y) mx.Y = s.Max.Y; if (s.Max.Z > mx.Z) mx.Z = s.Max.Z;
+                }
+                foreach (var c in cols)
+                {
+                    if (c.Min.X < mn.X) mn.X = c.Min.X; if (c.Min.Y < mn.Y) mn.Y = c.Min.Y; if (c.Min.Z < mn.Z) mn.Z = c.Min.Z;
+                    if (c.Max.X > mx.X) mx.X = c.Max.X; if (c.Max.Y > mx.Y) mx.Y = c.Max.Y; if (c.Max.Z > mx.Z) mx.Z = c.Max.Z;
+                }
+                if (mn.X > mx.X) { mn = new Vec3(-4, -4, -4); mx = new Vec3(4, 4, 4); }
+                return Bounds.FromMinMax(mn, mx);
+            };
+
+            // 1. Create mover submodels (doors & trapdoors)
+            int doorCnt = 0, trapCnt = 0;
+            foreach (var trig in triggers)
+            {
+                foreach (var tgt in trig.targets)
+                {
+                    if (res.DynSubmodels.Count >= 32) break;
+                    int mk = _vol.BlockKey(tgt.tx, tgt.ty, tgt.tz);
+                    if (moverIdxByKey.ContainsKey(mk)) continue;
+
+                    var bs = world[tgt.tx, tgt.ty, tgt.tz];
+                    string n = bs.Name;
+                    float x0 = Math.Min(MxToWx(tgt.tx), MxToWx(tgt.tx + 1)), x1 = Math.Max(MxToWx(tgt.tx), MxToWx(tgt.tx + 1));
+                    float y0 = MzToWy(tgt.tz + 1), y1 = MzToWy(tgt.tz);
+                    float z0 = MyToWz(tgt.ty), z1 = MyToWz(tgt.ty + 1);
+                    float xm = (x0 + x1) * 0.5f, ym = (y0 + y1) * 0.5f;
+                    int cm = MaterialCatalog.BlockColMat(n);
+                    bool isIron = n.Contains("iron") || n.Contains("copper");
+
+                    if (tgt.isDoor)
+                    {
+                        bool hasUpper = (tgt.ty + 1 < WY) && MaterialCatalog.IsDoor(world[tgt.tx, tgt.ty + 1, tgt.tz].Name);
+                        dynKeys.Add(mk);
+                        if (hasUpper) dynKeys.Add(_vol.BlockKey(tgt.tx, tgt.ty + 1, tgt.tz));
+
+                        // Compute hinge pivot at closed/current panel edge
+                        string panelEdge = bs.Facing;
+                        bool rHinge = (bs.Hinge == "right");
+                        if (bs.Open)
+                        {
+                            if (bs.Facing == "north") panelEdge = rHinge ? "west" : "east";
+                            else if (bs.Facing == "south") panelEdge = rHinge ? "east" : "west";
+                            else if (bs.Facing == "east") panelEdge = rHinge ? "north" : "south";
+                            else panelEdge = rHinge ? "south" : "north";
+                        }
+
+                        float hx, hy;
+                        if (bs.Facing == "east")       { hx = x0 + th * 0.5f; hy = rHinge ? (y0 + th * 0.5f) : (y1 - th * 0.5f); }
+                        else if (bs.Facing == "west")  { hx = x1 - th * 0.5f; hy = rHinge ? (y1 - th * 0.5f) : (y0 + th * 0.5f); }
+                        else if (bs.Facing == "south") { hx = rHinge ? (x0 + th * 0.5f) : (x1 - th * 0.5f); hy = y1 - th * 0.5f; }
+                        else                           { hx = rHinge ? (x1 - th * 0.5f) : (x0 + th * 0.5f); hy = y0 + th * 0.5f; }
+
+                        Vec3 pivot = new Vec3(hx, hy, z0);
+                        float deltaYaw = rHinge ? -90f : 90f;
+                        if (bs.Open) deltaYaw = -deltaYaw;
+
+                        var surfMap = new Dictionary<int, SurfAcc>();
+                        _dynSurfOverride = surfMap; _dynPivot = pivot; _curEmissive = false;
+
+                        float topZ = hasUpper ? MyToWz(tgt.ty + 2) : z1;
+                        bool alongY = (panelEdge == "east" || panelEdge == "west");
+                        for (int hIdx = 0; hIdx < (hasUpper ? 2 : 1); hIdx++)
+                        {
+                            var hbs = world[tgt.tx, tgt.ty + hIdx, tgt.tz];
+                            int m = _cat.GetFaceMat(hbs, 2, false);
+                            float hz0 = MyToWz(tgt.ty + hIdx);
+                            float hz1 = MyToWz(tgt.ty + hIdx + 1);
+                            float dzB = (hIdx == 1) ? hz0 : (hz0 + eps);
+                            float dzT = (hIdx == 1) ? (hz1 - eps) : hz1;
+                            float dx0, dy0, dx1, dy1;
+                            if (panelEdge == "east")       { dx0 = x0 + eps; dx1 = x0 + th; dy0 = y0 + eps; dy1 = y1 - eps; }
+                            else if (panelEdge == "west")  { dx0 = x1 - th; dx1 = x1 - eps; dy0 = y0 + eps; dy1 = y1 - eps; }
+                            else if (panelEdge == "south") { dx0 = x0 + eps; dx1 = x1 - eps; dy0 = y1 - th; dy1 = y1 - eps; }
+                            else                           { dx0 = x0 + eps; dx1 = x1 - eps; dy0 = y0 + eps; dy1 = y0 + th; }
+
+                            if (alongY)
+                            {
+                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy1, dzT), new Vec3(dx1, dy0, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy0, dzB), new Vec3(dx0, dy0, dzT), new Vec3(dx0, dy1, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy0, dzT), new Vec3(dx0, dy0, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dzB), new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy1, dzT), new Vec3(dx1, dy1, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dzT), new Vec3(dx1, dy0, dzT), new Vec3(dx1, dy1, dzT), new Vec3(dx0, dy1, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx0, dy0, dzB), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, -1));
+                            }
+                            else
+                            {
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy0, dzT), new Vec3(dx0, dy0, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dzB), new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy1, dzT), new Vec3(dx1, dy1, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy1, dzT), new Vec3(dx1, dy0, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy0, dzB), new Vec3(dx0, dy0, dzT), new Vec3(dx0, dy1, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dzT), new Vec3(dx1, dy0, dzT), new Vec3(dx1, dy1, dzT), new Vec3(dx0, dy1, dzT), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx0, dy0, dzB), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                            }
+                        }
+                        _dynSurfOverride = null;
+
+                        Vec3 cMinW, cMaxW;
+                        if (panelEdge == "east")       { cMinW = new Vec3(x0, y0, z0); cMaxW = new Vec3(x0 + th, y1, topZ); }
+                        else if (panelEdge == "west")  { cMinW = new Vec3(x1 - th, y0, z0); cMaxW = new Vec3(x1, y1, topZ); }
+                        else if (panelEdge == "south") { cMinW = new Vec3(x0, y1 - th, z0); cMaxW = new Vec3(x1, y1, topZ); }
+                        else                           { cMinW = new Vec3(x0, y0, z0); cMaxW = new Vec3(x1, y0 + th, topZ); }
+
+                        var dm = new DynamicSubmodel
+                        {
+                            TargetName = $"mc_rs_door_{doorCnt++}",
+                            Kind = "door",
+                            Origin = pivot,
+                            OpenAngles = new Vec3(0, deltaYaw, 0),
+                            InitiallyOpen = bs.Open,
+                            IsIron = isIron
+                        };
+                        dm.Surfaces.AddRange(surfMap.Values);
+                        dm.ColBoxes.Add(new ColBox { Min = cMinW - pivot, Max = cMaxW - pivot, MatIdx = cm });
+                        dm.LocalBounds = finalizeSub(pivot, surfMap, dm.ColBoxes);
+                        moverIdxByKey[mk] = res.DynSubmodels.Count;
+                        res.DynSubmodels.Add(dm);
+                    }
+                    else
+                    {
+                        // Dynamic trapdoor
+                        dynKeys.Add(mk);
+                        int m = _cat.GetFaceMat(bs, 0, false);
+                        float hingeZ = (bs.Half == "top") ? (z1 - th * 0.5f) : (z0 + th * 0.5f);
+                        Vec3 pivot;
+                        Vec3 openAng;
+                        bool isTop = (bs.Half == "top");
+                        if (bs.Facing == "west")       { pivot = new Vec3(x1 - th * 0.5f, ym, hingeZ); openAng = new Vec3(isTop ? -90f : 90f, 0, 0); }
+                        else if (bs.Facing == "east")  { pivot = new Vec3(x0 + th * 0.5f, ym, hingeZ); openAng = new Vec3(isTop ? 90f : -90f, 0, 0); }
+                        else if (bs.Facing == "south") { pivot = new Vec3(xm, y1 - th * 0.5f, hingeZ); openAng = new Vec3(0, 0, isTop ? 90f : -90f); }
+                        else                           { pivot = new Vec3(xm, y0 + th * 0.5f, hingeZ); openAng = new Vec3(0, 0, isTop ? -90f : 90f); }
+                        if (bs.Open) openAng = openAng * -1f;
+
+                        var surfMap = new Dictionary<int, SurfAcc>();
+                        _dynSurfOverride = surfMap; _dynPivot = pivot; _curEmissive = false;
+                        if (!bs.Open)
+                        {
+                            float tz0 = isTop ? (z1 - th) : (z0 + eps);
+                            float tz1 = isTop ? (z1 - eps) : (z0 + th);
+                            float tx0 = x0 + eps, tx1 = x1 - eps, ty0 = y0 + eps, ty1 = y1 - eps;
+                            EmitQuadExactUV(m, new Vec3(tx0, ty0, tz1), new Vec3(tx1, ty0, tz1), new Vec3(tx1, ty1, tz1), new Vec3(tx0, ty1, tz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                            EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx1, ty1, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx0, ty0, tz0), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                            EmitQuadExactUV(m, new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty1, tz0), new Vec3(tx1, ty1, tz1), new Vec3(tx1, ty0, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(1, 0, 0));
+                            EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty0, tz0), new Vec3(tx0, ty0, tz1), new Vec3(tx0, ty1, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                            EmitQuadExactUV(m, new Vec3(tx0, ty0, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty0, tz1), new Vec3(tx0, ty0, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, -1, 0));
+                            EmitQuadExactUV(m, new Vec3(tx1, ty1, tz0), new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty1, tz1), new Vec3(tx1, ty1, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                        }
+                        else
+                        {
+                            float tx0, ty0, tz0 = z0 + eps, tx1, ty1, tz1 = z1 - eps;
+                            bool alongY = (bs.Facing == "east" || bs.Facing == "west");
+                            if (bs.Facing == "east")       { tx0 = x0 + eps; tx1 = x0 + th; ty0 = y0 + eps; ty1 = y1 - eps; }
+                            else if (bs.Facing == "west")  { tx0 = x1 - th; tx1 = x1 - eps; ty0 = y0 + eps; ty1 = y1 - eps; }
+                            else if (bs.Facing == "north") { tx0 = x0 + eps; tx1 = x1 - eps; ty0 = y0 + eps; ty1 = y0 + th; }
+                            else                           { tx0 = x0 + eps; tx1 = x1 - eps; ty0 = y1 - th; ty1 = y1 - eps; }
+                            if (alongY)
+                            {
+                                EmitQuadExactUV(m, new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty1, tz0), new Vec3(tx1, ty1, tz1), new Vec3(tx1, ty0, tz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty0, tz0), new Vec3(tx0, ty0, tz1), new Vec3(tx0, ty1, tz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty0, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty0, tz1), new Vec3(tx0, ty0, tz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(tx1, ty1, tz0), new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty1, tz1), new Vec3(tx1, ty1, tz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty0, tz1), new Vec3(tx1, ty0, tz1), new Vec3(tx1, ty1, tz1), new Vec3(tx0, ty1, tz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx1, ty1, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx0, ty0, tz0), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, -1));
+                            }
+                            else
+                            {
+                                EmitQuadExactUV(m, new Vec3(tx0, ty0, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty0, tz1), new Vec3(tx0, ty0, tz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(tx1, ty1, tz0), new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty1, tz1), new Vec3(tx1, ty1, tz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(tx1, ty0, tz0), new Vec3(tx1, ty1, tz0), new Vec3(tx1, ty1, tz1), new Vec3(tx1, ty0, tz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx0, ty0, tz0), new Vec3(tx0, ty0, tz1), new Vec3(tx0, ty1, tz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty0, tz1), new Vec3(tx1, ty0, tz1), new Vec3(tx1, ty1, tz1), new Vec3(tx0, ty1, tz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(m, new Vec3(tx0, ty1, tz0), new Vec3(tx1, ty1, tz0), new Vec3(tx1, ty0, tz0), new Vec3(tx0, ty0, tz0), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                            }
+                        }
+                        _dynSurfOverride = null;
+
+                        // Full 1-block collision height when closed over a floor so players cannot crawl under; becomes notSolid() when opened!
+                        bool blockBelowSolid = (tgt.ty - 1 >= 0) && !MaterialCatalog.IsAirLike(world[tgt.tx, tgt.ty - 1, tgt.tz].Name) && !MaterialCatalog.IsCrossPlant(world[tgt.tx, tgt.ty - 1, tgt.tz].Name);
+                        float cz0 = isTop ? (blockBelowSolid ? z0 : (z1 - th)) : z0;
+                        float cz1 = isTop ? z1 : (z0 + th);
+
+                        var dm = new DynamicSubmodel
+                        {
+                            TargetName = $"mc_rs_trap_{trapCnt++}",
+                            Kind = "trapdoor",
+                            Origin = pivot,
+                            OpenAngles = openAng,
+                            InitiallyOpen = bs.Open,
+                            IsIron = isIron
+                        };
+                        dm.Surfaces.AddRange(surfMap.Values);
+                        dm.ColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, cz0) - pivot, Max = new Vec3(x1, y1, cz1) - pivot, MatIdx = cm });
+                        dm.LocalBounds = finalizeSub(pivot, surfMap, dm.ColBoxes);
+                        moverIdxByKey[mk] = res.DynSubmodels.Count;
+                        res.DynSubmodels.Add(dm);
+                    }
+                }
+            }
+
+            // 2. Create interactive trigger submodels (buttons & pressure plates) linked to the movers
+            int btnCnt = 0, pltCnt = 0;
+            foreach (var trig in triggers)
+            {
+                if (res.DynSubmodels.Count >= 44) break;
+                var linkedIdx = new List<int>();
+                foreach (var tgt in trig.targets)
+                {
+                    if (moverIdxByKey.TryGetValue(_vol.BlockKey(tgt.tx, tgt.ty, tgt.tz), out int midx) && !linkedIdx.Contains(midx))
+                        linkedIdx.Add(midx);
+                }
+                if (linkedIdx.Count == 0) continue;
+
+                int tk = _vol.BlockKey(trig.x, trig.y, trig.z);
+                dynKeys.Add(tk);
+                var bs = world[trig.x, trig.y, trig.z];
+                float x0 = Math.Min(MxToWx(trig.x), MxToWx(trig.x + 1)), x1 = Math.Max(MxToWx(trig.x), MxToWx(trig.x + 1));
+                float y0 = MzToWy(trig.z + 1), y1 = MzToWy(trig.z);
+                float z0 = MyToWz(trig.y), z1 = MyToWz(trig.y + 1);
+                float xm = (x0 + x1) * 0.5f, ym = (y0 + y1) * 0.5f, zm = (z0 + z1) * 0.5f;
+                int m = _cat.GetFaceMat(bs, 0, false);
+                int cm = MaterialCatalog.BlockColMat(bs.Name);
+
+                var surfMap = new Dictionary<int, SurfAcc>();
+                _curEmissive = false;
+                if (!trig.isPlate)
+                {
+                    Vec3 bMin, bMax, moveDelta;
+                    if (bs.Face == "floor")
+                    {
+                        bMin = new Vec3(xm - 3*px, ym - 2*px, z0); bMax = new Vec3(xm + 3*px, ym + 2*px, z0 + 2*px);
+                        moveDelta = new Vec3(0, 0, -1.2f * px);
+                    }
+                    else if (bs.Face == "ceiling")
+                    {
+                        bMin = new Vec3(xm - 3*px, ym - 2*px, z1 - 2*px); bMax = new Vec3(xm + 3*px, ym + 2*px, z1);
+                        moveDelta = new Vec3(0, 0, 1.2f * px);
+                    }
+                    else if (bs.Facing == "east")
+                    {
+                        bMin = new Vec3(x0, ym - 3*px, zm - 2*px); bMax = new Vec3(x0 + 2*px, ym + 3*px, zm + 2*px);
+                        moveDelta = new Vec3(-1.2f * px, 0, 0);
+                    }
+                    else if (bs.Facing == "west")
+                    {
+                        bMin = new Vec3(x1 - 2*px, ym - 3*px, zm - 2*px); bMax = new Vec3(x1, ym + 3*px, zm + 2*px);
+                        moveDelta = new Vec3(1.2f * px, 0, 0);
+                    }
+                    else if (bs.Facing == "north")
+                    {
+                        bMin = new Vec3(xm - 3*px, y0, zm - 2*px); bMax = new Vec3(xm + 3*px, y0 + 2*px, zm + 2*px);
+                        moveDelta = new Vec3(0, -1.2f * px, 0);
+                    }
+                    else
+                    {
+                        bMin = new Vec3(xm - 3*px, y1 - 2*px, zm - 2*px); bMax = new Vec3(xm + 3*px, y1, zm + 2*px);
+                        moveDelta = new Vec3(0, 1.2f * px, 0);
+                    }
+
+                    Vec3 pivot = (bMin + bMax) * 0.5f;
+                    _dynSurfOverride = surfMap; _dynPivot = pivot;
+                    EmitBox(m, bMin, bMax);
+                    _dynSurfOverride = null;
+
+                    // Slightly padded hitbox (±4.5u) so shooting OR knifing the button triggers effortlessly!
+                    Vec3 pad = new Vec3(4.5f, 4.5f, 4.5f);
+                    var dm = new DynamicSubmodel
+                    {
+                        TargetName = $"mc_rs_btn_{btnCnt++}",
+                        Kind = "button",
+                        Origin = pivot,
+                        OpenMove = moveDelta,
+                        HoldSeconds = bs.Name.Contains("wood") || bs.Name.Contains("oak") || bs.Name.Contains("spruce") || bs.Name.Contains("birch") || bs.Name.Contains("bamboo") || bs.Name.Contains("cherry") ? 3.0f : 2.5f,
+                        LinkedTargetIndices = linkedIdx
+                    };
+                    dm.Surfaces.AddRange(surfMap.Values);
+                    dm.ColBoxes.Add(new ColBox { Min = (bMin - pad) - pivot, Max = (bMax + pad) - pivot, MatIdx = cm });
+                    dm.LocalBounds = finalizeSub(pivot, surfMap, dm.ColBoxes);
+                    res.DynSubmodels.Add(dm);
+                }
+                else
+                {
+                    Vec3 bMin = new Vec3(x0 + px, y0 + px, z0);
+                    Vec3 bMax = new Vec3(x1 - px, y1 - px, z0 + px);
+                    Vec3 pivot = new Vec3(xm, ym, z0);
+                    _dynSurfOverride = surfMap; _dynPivot = pivot;
+                    EmitBox(m, bMin, bMax);
+                    _dynSurfOverride = null;
+
+                    var dm = new DynamicSubmodel
+                    {
+                        TargetName = $"mc_rs_plt_{pltCnt++}",
+                        Kind = "plate",
+                        Origin = pivot,
+                        OpenMove = new Vec3(0, 0, -0.7f * px),
+                        HoldSeconds = 0.7f,
+                        PlateMin = new Vec3(x0 - 5f, y0 - 5f, z0 - 8f),
+                        PlateMax = new Vec3(x1 + 5f, y1 + 5f, z0 + 30f),
+                        LinkedTargetIndices = linkedIdx
+                    };
+                    dm.Surfaces.AddRange(surfMap.Values);
+                    dm.ColBoxes.Add(new ColBox { Min = bMin - pivot, Max = bMax - pivot, MatIdx = cm });
+                    dm.LocalBounds = finalizeSub(pivot, surfMap, dm.ColBoxes);
+                    res.DynSubmodels.Add(dm);
+                }
+            }
+
+            if (res.DynSubmodels.Count > 0)
+                log?.Invoke($"Built {res.DynSubmodels.Count} interactive redstone brushmodels ({btnCnt} buttons, {pltCnt} plates, {doorCnt} doors, {trapCnt} trapdoors)");
+            return dynKeys;
         }
     }
 }

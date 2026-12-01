@@ -162,6 +162,26 @@ namespace Mc2Iw4x.Models
     public sealed class BspLeaf { public int LbnIdx, Contents; public Bounds Bounds; }
     public sealed class Lbn { public int BrushCount, FirstBrushIdx, Contents; }
 
+    public sealed class DynamicSubmodel
+    {
+        public string TargetName;
+        public string Kind; // "door", "trapdoor", "button", "plate"
+        public Vec3 Origin;
+        public Vec3 OpenAngles; // (pitch, yaw, roll) target when open; closed is (0,0,0)
+        public Vec3 OpenMove;   // World offset delta when pressed (buttons/plates)
+        public bool InitiallyOpen;
+        public bool IsIron;
+        public float HoldSeconds = 2.5f;
+        public Vec3 PlateMin, PlateMax;
+        public List<int> LinkedTargetIndices = new List<int>();
+        public List<SurfAcc> Surfaces = new List<SurfAcc>();
+        public List<ColBox> ColBoxes = new List<ColBox>();
+        public Bounds LocalBounds;
+        public int FirstSurfIdx, SurfCount;
+        public int ModelIdx; // 1-based *N model index in ClipMap & GfxWorld
+        public int LbnIdx;
+    }
+
     public sealed class MatDef
     {
         public int Id;

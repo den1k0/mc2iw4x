@@ -134,7 +134,7 @@ namespace Mc2Iw4x.Geometry
 
         public static bool IsTorchOrSmall(string n) =>
             (n.Contains("torch") && n != "minecraft:torchflower") || n == "minecraft:candle" || n.EndsWith("_candle") || n == "minecraft:lever" ||
-            n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || n.Contains("_head") ||
+            n.EndsWith("_button") || n == "minecraft:tripwire_hook" || n.Contains("_skull") || (n.Contains("_head") && n != "minecraft:piston_head") ||
             n.EndsWith("_pressure_plate") || n == "minecraft:sea_pickle" || n == "minecraft:heavy_core";
 
         public static bool IsMicroBlock(string n) =>
@@ -952,8 +952,80 @@ namespace Mc2Iw4x.Geometry
             return "stone";
         }
 
+        public int RegisterShulkerSideMat(string key, string sheetKey, int surfType)
+        {
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] sheet = _texLoader.LoadPngRGBAFull(sheetKey, out int sw, out int sh);
+            byte[] side = new byte[16 * 16 * 4];
+            if (sw >= 64 && sh >= 64)
+            {
+                // Base shell lower half: sheet (0..16, 44..52) -> side rows 8..16
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 16; x++)
+                    {
+                        int si = ((44 + y) * sw + x) * 4;
+                        int di = ((8 + y) * 16 + x) * 4;
+                        side[di] = sheet[si]; side[di + 1] = sheet[si + 1]; side[di + 2] = sheet[si + 2]; side[di + 3] = 255;
+                    }
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 16; x++)
+                    {
+                        int si = (48 * sw + x) * 4;
+                        int di = (y * 16 + x) * 4;
+                        side[di] = sheet[si]; side[di + 1] = sheet[si + 1]; side[di + 2] = sheet[si + 2]; side[di + 3] = 255;
+                    }
+                // Lid upper shell: sheet (0..16, 16..28) alpha-composited over side rows 0..12
+                for (int y = 0; y < 12; y++)
+                    for (int x = 0; x < 16; x++)
+                    {
+                        int si = ((16 + y) * sw + x) * 4;
+                        int di = (y * 16 + x) * 4;
+                        if (sheet[si + 3] >= 128)
+                        {
+                            side[di] = sheet[si]; side[di + 1] = sheet[si + 1]; side[di + 2] = sheet[si + 2]; side[di + 3] = 255;
+                        }
+                    }
+            }
+            else
+            {
+                for (int i = 0; i < side.Length; i += 4) { side[i] = 148; side[i + 1] = 104; side[i + 2] = 148; side[i + 3] = 255; }
+            }
+            long sr = 0, sg = 0, sb = 0;
+            for (int i = 0; i < side.Length; i += 4) { sr += side[i]; sg += side[i + 1]; sb += side[i + 2]; }
+            byte[] up = MinecraftTextureLoader.NearestUpscale(side, 16, 16, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
+                IsSky = false, SurfType = surfType,
+                AvgR = (byte)(sr / 256), AvgG = (byte)(sg / 256), AvgB = (byte)(sb / 256),
+                Thumb16 = side
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
         public int GetFaceMat(BlockState bs, int face, bool isSnowyGrass)
         {
+            if (bs.Name.EndsWith("shulker_box"))
+            {
+                string sn = bs.Name.StartsWith("minecraft:") ? bs.Name.Substring(10) : bs.Name;
+                string shKey = (sn == "shulker_box") ? "shulker_shulker" : ("shulker_shulker_" + sn.Substring(0, sn.Length - 12));
+                if (_texLoader.ContainsKey(shKey))
+                {
+                    string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                    bool isTop = (fc == "up" && face == 0) || (fc == "down" && face == 1) || (fc == "east" && face == 2) ||
+                                 (fc == "west" && face == 3) || (fc == "north" && face == 4) || (fc == "south" && face == 5);
+                    bool isBot = (fc == "up" && face == 1) || (fc == "down" && face == 0) || (fc == "east" && face == 3) ||
+                                 (fc == "west" && face == 2) || (fc == "north" && face == 5) || (fc == "south" && face == 4);
+                    if (isTop) return RegisterSubRectMat(sn + "_top", shKey, 16, 0, 16, 16, 17);
+                    if (isBot) return RegisterSubRectMat(sn + "_bot", shKey, 32, 28, 16, 16, 17);
+                    return RegisterShulkerSideMat(sn + "_side", shKey, 17);
+                }
+            }
             string png = ResolveBlockTexture(bs, face, isSnowyGrass,
                 out bool isTrans, out bool isDouble, out bool isGlossy,
                 out bool applyTint, out byte tR, out byte tG, out byte tB,

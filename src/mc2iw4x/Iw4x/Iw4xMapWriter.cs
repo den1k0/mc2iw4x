@@ -359,16 +359,21 @@ namespace Mc2Iw4x.Iw4x
             // 6. Write ClipMap JSON & GfxWorld binary
             WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesher, mesh, modSrc, isIndoor);
 
-            // 7. Write 3D block sounds, 20Hz Minecraft command-block /playsound loops, GSC scripts, Vision, Zone CSVs, and Arena
+            // 7. Write 3D block sounds, 20Hz Minecraft command-block /playsound loops, redstone sounds, GSC scripts, Vision, Zone CSVs, and Arena
             var customSounds = WriteBlockSounds(cfg, mesh, modSrc);
             if (cmdSounds.Count > 0)
             {
                 var cmdSndAliases = MinecraftSoundBuilder.GenerateAll(cfg, modSrc, cmdSounds, mesh.SoundEmitters, log);
                 customSounds.AddRange(cmdSndAliases);
             }
+            if (mesh.DynSubmodels.Count > 0)
+            {
+                var rsSndAliases = MinecraftSoundBuilder.GenerateRedstoneSounds(cfg, modSrc, log);
+                customSounds.AddRange(rsSndAliases);
+            }
             WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}, CmdSounds={cmdSounds.Count}");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}, CmdSounds={cmdSounds.Count}, RedstoneSubs={mesh.DynSubmodels.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -579,6 +584,16 @@ namespace Mc2Iw4x.Iw4x
             ents.AppendLine("{\n\"classname\" \"script_brushmodel\"\n\"targetname\" \"mc_carepackage_col\"\n\"origin\" \"0 0 -1000\"\n\"model\" \"*6\"\n}");
             ents.AppendLine("{\n\"classname\" \"script_model\"\n\"targetname\" \"care_package\"\n\"target\" \"mc_carepackage_col\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"0 0 -1000\"\n}");
 
+            // Interactive Minecraft redstone brushmodels (buttons, pressure plates, hinged doors & trapdoors)
+            for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+            {
+                var dm = mesh.DynSubmodels[d];
+                dm.ModelIdx = 1 + SubHalfSizes.Length + d;
+                ents.AppendLine(string.Format(Inv,
+                    "{{\n\"classname\" \"script_brushmodel\"\n\"targetname\" \"{0}\"\n\"model\" \"*{1}\"\n\"origin\" \"{2:F2} {3:F2} {4:F2}\"\n\"angles\" \"0 0 0\"\n}}",
+                    dm.TargetName, dm.ModelIdx, dm.Origin.X, dm.Origin.Y, dm.Origin.Z));
+            }
+
             File.WriteAllText(Path.Combine(modSrc, "mapents", mapName + ".ents"), ents.ToString(), Encoding.ASCII);
 
             _staticBrushCount = mesh.ColBoxes.Count;
@@ -591,6 +606,29 @@ namespace Mc2Iw4x.Iw4x
                 int fbIdx = mesh.LeafBrushes.Count; mesh.LeafBrushes.Add(bIdx);
                 _subLbnIndices[s] = mesh.Lbns.Count;
                 mesh.Lbns.Add(new Lbn { BrushCount = 1, FirstBrushIdx = fbIdx, Contents = SubContents[s] });
+            }
+
+            for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+            {
+                var dm = mesh.DynSubmodels[d];
+                int fbIdx = mesh.LeafBrushes.Count;
+                int bCount = 0;
+                foreach (var cb in dm.ColBoxes)
+                {
+                    int bIdx = mesh.ColBoxes.Count;
+                    mesh.ColBoxes.Add(cb);
+                    mesh.LeafBrushes.Add(bIdx);
+                    bCount++;
+                }
+                if (bCount == 0)
+                {
+                    int bIdx = mesh.ColBoxes.Count;
+                    mesh.ColBoxes.Add(new ColBox { Min = new Vec3(-4, -4, -4), Max = new Vec3(4, 4, 4), MatIdx = MaterialCatalog.CMAT_METAL });
+                    mesh.LeafBrushes.Add(bIdx);
+                    bCount = 1;
+                }
+                dm.LbnIdx = mesh.Lbns.Count;
+                mesh.Lbns.Add(new Lbn { BrushCount = bCount, FirstBrushIdx = fbIdx, Contents = 1 });
             }
 
             log?.Invoke($"Spawns: {defCount} defenders, {atkCount} attackers, {dynList.Count} dynamic | SnD Site A=({sAX},{sAY},{sAZ}), Site B=({sBX},{sBY},{sBZ})");
@@ -633,12 +671,21 @@ namespace Mc2Iw4x.Iw4x
                 sw.WriteLine("  \"cmodels\": [");
                 sw.WriteLine(string.Format(Inv, "    {{\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}},\"radius\":{6},\"leaf\":{{\"firstCollAabbIndex\":0,\"collAabbCount\":0,\"brushContents\":0,\"terrainContents\":0,\"leafBrushNode\":0,\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[0,0,0]}}}}}},",
                     mesh.WorldBounds.Mid.X, mesh.WorldBounds.Mid.Y, mesh.WorldBounds.Mid.Z, mesh.WorldBounds.Half.X, mesh.WorldBounds.Half.Y, mesh.WorldBounds.Half.Z, wr));
+                int totalSubModels = SubHalfSizes.Length + mesh.DynSubmodels.Count;
                 for (int s = 0; s < SubHalfSizes.Length; s++)
                 {
                     Vec3 hs = SubHalfSizes[s];
                     float sr = hs.Length();
                     sw.WriteLine(string.Format(Inv, "    {{\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[{0},{1},{2}]}},\"radius\":{3},\"leaf\":{{\"firstCollAabbIndex\":0,\"collAabbCount\":0,\"brushContents\":{4},\"terrainContents\":0,\"leafBrushNode\":{5},\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[{0},{1},{2}]}}}}}}{6}",
-                        hs.X, hs.Y, hs.Z, sr, SubContents[s], _subLbnIndices[s], (s + 1 < SubHalfSizes.Length) ? "," : ""));
+                        hs.X, hs.Y, hs.Z, sr, SubContents[s], _subLbnIndices[s], (s + 1 < totalSubModels) ? "," : ""));
+                }
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var dm = mesh.DynSubmodels[d];
+                    var b = dm.LocalBounds;
+                    float sr = b.Half.Length();
+                    sw.WriteLine(string.Format(Inv, "    {{\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}},\"radius\":{6},\"leaf\":{{\"firstCollAabbIndex\":0,\"collAabbCount\":0,\"brushContents\":1,\"terrainContents\":0,\"leafBrushNode\":{7},\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}}}}}}{8}",
+                        b.Mid.X, b.Mid.Y, b.Mid.Z, b.Half.X, b.Half.Y, b.Half.Z, sr, dm.LbnIdx, (SubHalfSizes.Length + d + 1 < totalSubModels) ? "," : ""));
                 }
                 sw.WriteLine("  ],\n  \"brushes\": [");
                 for (int i = 0; i < mesh.ColBoxes.Count; i++)
@@ -653,16 +700,29 @@ namespace Mc2Iw4x.Iw4x
                 }
                 sw.WriteLine("  ],");
                 sw.Write("  \"brushContents\": [");
-                for (int i = 0; i < mesh.ColBoxes.Count; i++) { if (i > 0) sw.Write(","); sw.Write((i >= _staticBrushCount) ? SubContents[i - _staticBrushCount] : 1); }
+                for (int i = 0; i < mesh.ColBoxes.Count; i++)
+                {
+                    if (i > 0) sw.Write(",");
+                    int bc = (i >= _staticBrushCount && i < _staticBrushCount + SubHalfSizes.Length) ? SubContents[i - _staticBrushCount] : 1;
+                    sw.Write(bc);
+                }
                 sw.WriteLine("],");
                 sw.Write($"  \"mapEnts\": {{\"name\":\"{bspPath}\",\"trigger\":{{\"models\":[{{\"contents\":0,\"hullCount\":1,\"firstHull\":0}}");
                 for (int s = 0; s < SubHalfSizes.Length; s++)
                     sw.Write(string.Format(Inv, ",{{\"contents\":{0},\"hullCount\":1,\"firstHull\":{1}}}", SubContents[s], s + 1));
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                    sw.Write(string.Format(Inv, ",{{\"contents\":1,\"hullCount\":1,\"firstHull\":{0}}}", 1 + SubHalfSizes.Length + d));
                 sw.Write(string.Format(Inv, "],\"hulls\":[{{\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}},\"contents\":0,\"slabCount\":0,\"firstSlab\":0}}",
                     mesh.WorldBounds.Mid.X, mesh.WorldBounds.Mid.Y, mesh.WorldBounds.Mid.Z, mesh.WorldBounds.Half.X, mesh.WorldBounds.Half.Y, mesh.WorldBounds.Half.Z));
                 for (int s = 0; s < SubHalfSizes.Length; s++)
                     sw.Write(string.Format(Inv, ",{{\"bounds\":{{\"midPoint\":[0,0,0],\"halfSize\":[{0},{1},{2}]}},\"contents\":{3},\"slabCount\":0,\"firstSlab\":0}}",
                         SubHalfSizes[s].X, SubHalfSizes[s].Y, SubHalfSizes[s].Z, SubContents[s]));
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var b = mesh.DynSubmodels[d].LocalBounds;
+                    sw.Write(string.Format(Inv, ",{{\"bounds\":{{\"midPoint\":[{0},{1},{2}],\"halfSize\":[{3},{4},{5}]}},\"contents\":1,\"slabCount\":0,\"firstSlab\":0}}",
+                        b.Mid.X, b.Mid.Y, b.Mid.Z, b.Half.X, b.Half.Y, b.Half.Z));
+                }
                 sw.WriteLine("],\"slabs\":[]},\"stages\":[{\"name\":\"stage 0\",\"origin\":[0,0,0],\"triggerIndex\":1024,\"sunPrimaryLightIndex\":1}]},");
                 sw.WriteLine("  \"smodelNodes\": [{\"bounds\":{\"midPoint\":[0,0,0],\"halfSize\":[0,0,0]},\"firstChild\":0,\"childCount\":0}],");
                 sw.WriteLine("  \"dynEntities\": [null, null],\n  \"checksum\": 0\n}");
@@ -803,7 +863,7 @@ namespace Mc2Iw4x.Iw4x
                 setU16(0x0A6, lgMaxX); setU16(0x0A8, lgMaxY); setU16(0x0AA, lgMaxZ);
                 setU32(0x0AC, 1); setU32(0x0B0, 0); setU32(0x0B4, 1); setU32(0x0B8, (uint)lgRawRowData.Count); setU32(0x0BC, 1);
                 setU32(0x0C0, (uint)lgEntryCount); setU32(0x0C4, 1); setU32(0x0C8, (uint)lgColors.Count); setU32(0x0CC, 1);
-                setI32(0x0D0, 1 + SubHalfSizes.Length); setU32(0x0D4, 1);
+                setI32(0x0D0, 1 + SubHalfSizes.Length + mesh.DynSubmodels.Count); setU32(0x0D4, 1);
                 setF32(0x0D8, mesh.WorldBounds.Mid.X); setF32(0x0DC, mesh.WorldBounds.Mid.Y); setF32(0x0E0, mesh.WorldBounds.Mid.Z);
                 setF32(0x0E4, mesh.WorldBounds.Half.X); setF32(0x0E8, mesh.WorldBounds.Half.Y); setF32(0x0EC, mesh.WorldBounds.Half.Z);
                 setU32(0x0F0, 0);
@@ -816,10 +876,11 @@ namespace Mc2Iw4x.Iw4x
                 setF32(0x15C + 0 * 4, 1.0f / odW); setF32(0x15C + 5 * 4, 1.0f / odH); setF32(0x15C + 10 * 4, 1.0f / odZSpan);
                 setF32(0x15C + 12 * 4, -mesh.BxMin / odW); setF32(0x15C + 13 * 4, -mesh.ByMin / odH); setF32(0x15C + 14 * 4, -odZ0 / odZSpan); setF32(0x15C + 15 * 4, 1.0f);
                 setU32(0x19C, 1); setU32(0x1A0, 1); setU32(0x1A4, 1); setU32(0x1B0, 1); setU32(0x1C0, 1); setU32(0x1C4, 1);
-                uint opaqueCount = (uint)Math.Max(0, Math.Min((int)surfCount, mesh.OpaqueSurfCount));
-                setU32(0x1C8, 0); setU32(0x1CC, surfCount); setU32(0x1D0, surfCount);
-                setU32(0x1D4, 0); setU32(0x1D8, opaqueCount); setU32(0x1DC, opaqueCount); setU32(0x1E0, surfCount);
-                setU32(0x1E4, surfCount); setU32(0x1E8, surfCount); setU32(0x1EC, surfCount); setU32(0x1F0, surfCount);
+                uint staticSurfCount = (uint)Math.Max(0, Math.Min((int)surfCount, mesh.StaticWorldSurfCount > 0 ? mesh.StaticWorldSurfCount : mesh.Surfaces.Count));
+                uint opaqueCount = (uint)Math.Max(0, Math.Min((int)staticSurfCount, mesh.OpaqueSurfCount));
+                setU32(0x1C8, 0); setU32(0x1CC, staticSurfCount); setU32(0x1D0, staticSurfCount);
+                setU32(0x1D4, 0); setU32(0x1D8, opaqueCount); setU32(0x1DC, opaqueCount); setU32(0x1E0, staticSurfCount);
+                setU32(0x1E4, staticSurfCount); setU32(0x1E8, staticSurfCount); setU32(0x1EC, staticSurfCount); setU32(0x1F0, staticSurfCount);
                 setU32(0x1F4, 4); setU32(0x1F8, surfVisWords);
                 setU32(0x1FC, 1); setU32(0x200, 1); setU32(0x204, 1); setU32(0x208, 1); setU32(0x20C, 1); setU32(0x210, 1);
                 setU32(0x214, 1); setU32(0x218, 0); setU32(0x21C, 1); setU32(0x220, 1); setU32(0x224, 0); setU32(0x228, 1); setU32(0x22C, 1); setU32(0x270, 0);
@@ -833,7 +894,7 @@ namespace Mc2Iw4x.Iw4x
                 bw.Write((int)1); bw.Write((uint)1);
                 bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
                 bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
-                bw.Write((ushort)0); bw.Write((ushort)surfCount); bw.Write((ushort)0); bw.Write((ushort)surfCount); bw.Write((ushort)0);
+                bw.Write((ushort)0); bw.Write((ushort)staticSurfCount); bw.Write((ushort)0); bw.Write((ushort)staticSurfCount); bw.Write((ushort)0);
                 bw.Write((ushort)0); bw.Write((uint)0); bw.Write((int)0);
                 bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
                 bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
@@ -853,7 +914,7 @@ namespace Mc2Iw4x.Iw4x
                 bw.Write(new byte[24]);
                 bw.Write(mesh.WorldBounds.Mid.X); bw.Write(mesh.WorldBounds.Mid.Y); bw.Write(mesh.WorldBounds.Mid.Z);
                 bw.Write(mesh.WorldBounds.Half.X); bw.Write(mesh.WorldBounds.Half.Y); bw.Write(mesh.WorldBounds.Half.Z);
-                bw.Write(worldRadius); bw.Write((ushort)surfCount); bw.Write((ushort)0); bw.Write((ushort)surfCount); bw.Write((ushort)0);
+                bw.Write(worldRadius); bw.Write((ushort)staticSurfCount); bw.Write((ushort)0); bw.Write((ushort)staticSurfCount); bw.Write((ushort)0);
                 for (int s = 0; s < SubHalfSizes.Length; s++)
                 {
                     Vec3 hs = SubHalfSizes[s];
@@ -863,11 +924,21 @@ namespace Mc2Iw4x.Iw4x
                     bw.Write(hs.X); bw.Write(hs.Y); bw.Write(hs.Z);
                     bw.Write(sr); bw.Write((ushort)0); bw.Write((ushort)0); bw.Write((ushort)0); bw.Write((ushort)0);
                 }
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var dm = mesh.DynSubmodels[d];
+                    var b = dm.LocalBounds;
+                    float sr = b.Half.Length();
+                    bw.Write(new byte[24]);
+                    bw.Write(b.Mid.X); bw.Write(b.Mid.Y); bw.Write(b.Mid.Z);
+                    bw.Write(b.Half.X); bw.Write(b.Half.Y); bw.Write(b.Half.Z);
+                    bw.Write(sr); bw.Write((ushort)dm.SurfCount); bw.Write((ushort)dm.FirstSurfIdx); bw.Write((ushort)dm.SurfCount); bw.Write((ushort)0);
+                }
                 foreach (var mn in usedMats) { bw.Write((uint)1); bw.Write((int)65536); }
                 foreach (var mn in usedMats) bw.Write(Encoding.ASCII.GetBytes(mn + "\0"));
                 bw.Write(Encoding.ASCII.GetBytes("$outdoor\0")); bw.Write(new byte[2 * 12]); bw.Write(new byte[2 * 8]);
-                for (ushort i = 0; i < surfCount; i++) bw.Write(i);
-                for (ushort i = 0; i < surfCount; i++) bw.Write(i);
+                for (ushort i = 0; i < staticSurfCount; i++) bw.Write(i);
+                for (ushort i = 0; i < staticSurfCount; i++) bw.Write(i);
                 for (int i = 0; i < mesh.Surfaces.Count; i++)
                 {
                     bw.Write((uint)0); bw.Write((uint)mesh.SurfFirstVert[i]);
@@ -1443,6 +1514,195 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("}");
             }
 
+            string redstoneThreadLine = (mesh.DynSubmodels.Count > 0) ? "    thread startRedstoneSystem();\n" : "";
+            if (mesh.DynSubmodels.Count > 0)
+            {
+                bool hasRsSnd = customSounds != null && customSounds.Contains("mc_rs_btn_on");
+                string hasRsSndStr = hasRsSnd ? "true" : "false";
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("startRedstoneSystem()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    wait 0.15;");
+                lavaFunc.AppendLine("    movers = [];");
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var dm = mesh.DynSubmodels[d];
+                    if (dm.Kind != "door" && dm.Kind != "trapdoor") continue;
+                    lavaFunc.AppendLine(string.Format(Inv, "    m = getEnt( \"{0}\", \"targetname\" );", dm.TargetName));
+                    lavaFunc.AppendLine("    if ( isDefined( m ) )");
+                    lavaFunc.AppendLine("    {");
+                    lavaFunc.AppendLine(string.Format(Inv, "        m.mcOpenAngles = ({0:F1}, {1:F1}, {2:F1});", dm.OpenAngles.X, dm.OpenAngles.Y, dm.OpenAngles.Z));
+                    lavaFunc.AppendLine($"        m.mcInitOpen = {(dm.InitiallyOpen ? "true" : "false")};");
+                    lavaFunc.AppendLine($"        m.mcIsOpen = {(dm.InitiallyOpen ? "true" : "false")};");
+                    lavaFunc.AppendLine($"        m.mcIsIron = {(dm.IsIron ? "true" : "false")};");
+                    lavaFunc.AppendLine($"        m.mcHasSnd = {hasRsSndStr};");
+                    lavaFunc.AppendLine("        m.mcRefCount = 0;");
+                    if (dm.InitiallyOpen) lavaFunc.AppendLine("        m notSolid();");
+                    lavaFunc.AppendLine($"        movers[{d}] = m;");
+                    lavaFunc.AppendLine("    }");
+                }
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var dm = mesh.DynSubmodels[d];
+                    if (dm.Kind != "button" && dm.Kind != "plate") continue;
+                    lavaFunc.AppendLine(string.Format(Inv, "    t = getEnt( \"{0}\", \"targetname\" );", dm.TargetName));
+                    lavaFunc.AppendLine("    if ( isDefined( t ) )");
+                    lavaFunc.AppendLine("    {");
+                    lavaFunc.AppendLine("        tgts = [];");
+                    foreach (int ti in dm.LinkedTargetIndices)
+                        lavaFunc.AppendLine($"        if ( isDefined( movers[{ti}] ) ) tgts[tgts.size] = movers[{ti}];");
+                    lavaFunc.AppendLine("        if ( tgts.size > 0 )");
+                    if (dm.Kind == "button")
+                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstoneButtonThink( t, tgts, ({0:F2}, {1:F2}, {2:F2}), {3:F2}, {4} );",
+                            dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z, dm.HoldSeconds, hasRsSndStr));
+                    else
+                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstonePlateThink( t, tgts, ({0:F2}, {1:F2}, {2:F2}), ({3:F1}, {4:F1}, {5:F1}), ({6:F1}, {7:F1}, {8:F1}), {9:F2}, {10} );",
+                            dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z,
+                            dm.PlateMin.X, dm.PlateMin.Y, dm.PlateMin.Z,
+                            dm.PlateMax.X, dm.PlateMax.Y, dm.PlateMax.Z,
+                            dm.HoldSeconds, hasRsSndStr));
+                    lavaFunc.AppendLine("    }");
+                }
+                lavaFunc.AppendLine("}");
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("mcRedstoneButtonDamageWatch( btn )");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    btn setCanDamage( true );");
+                lavaFunc.AppendLine("    btn.health = 999999;");
+                lavaFunc.AppendLine("    btn.mcLastHitTime = 0;");
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        btn waittill( \"damage\", amount, attacker, dir, point, meansOfDeath );");
+                lavaFunc.AppendLine("        btn.health = 999999;");
+                lavaFunc.AppendLine("        btn.mcLastHitTime = getTime();");
+                lavaFunc.AppendLine("        btn notify( \"mc_btn_hit\" );");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("mcRedstoneButtonThink( btn, targets, openMove, holdSec, hasSnd )");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    closedPos = btn.origin;");
+                lavaFunc.AppendLine("    pressedPos = closedPos + openMove;");
+                lavaFunc.AppendLine("    holdMs = int( holdSec * 1000 );");
+                lavaFunc.AppendLine("    btn thread mcRedstoneButtonDamageWatch( btn );");
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        btn waittill( \"mc_btn_hit\" );");
+                lavaFunc.AppendLine("        btn moveTo( pressedPos, 0.08 );");
+                lavaFunc.AppendLine("        if ( hasSnd ) btn playSound( \"mc_rs_btn_on\" );");
+                lavaFunc.AppendLine("        for ( i = 0; i < targets.size; i++ )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            targets[i].mcRefCount++;");
+                lavaFunc.AppendLine("            mcRedstoneUpdateMover( targets[i] );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        while ( getTime() - btn.mcLastHitTime < holdMs )");
+                lavaFunc.AppendLine("            wait 0.1;");
+                lavaFunc.AppendLine("        btn moveTo( closedPos, 0.08 );");
+                lavaFunc.AppendLine("        if ( hasSnd ) btn playSound( \"mc_rs_btn_off\" );");
+                lavaFunc.AppendLine("        for ( i = 0; i < targets.size; i++ )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            targets[i].mcRefCount--;");
+                lavaFunc.AppendLine("            if ( targets[i].mcRefCount < 0 ) targets[i].mcRefCount = 0;");
+                lavaFunc.AppendLine("            mcRedstoneUpdateMover( targets[i] );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("mcRedstonePlateThink( plt, targets, openMove, mn, mx, holdSec, hasSnd )");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    plt notSolid();");
+                lavaFunc.AppendLine("    upPos = plt.origin;");
+                lavaFunc.AppendLine("    downPos = upPos + openMove;");
+                lavaFunc.AppendLine("    pressed = false;");
+                lavaFunc.AppendLine("    lastStepTime = 0;");
+                lavaFunc.AppendLine("    holdMs = int( holdSec * 1000 );");
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        wait 0.05;");
+                lavaFunc.AppendLine("        occupied = false;");
+                lavaFunc.AppendLine("        if ( isDefined( level.players ) )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            foreach ( p in level.players )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                if ( !isDefined( p ) || !isAlive( p ) ) continue;");
+                lavaFunc.AppendLine("                if ( isDefined( p.sessionstate ) && p.sessionstate != \"playing\" ) continue;");
+                lavaFunc.AppendLine("                o = p.origin;");
+                lavaFunc.AppendLine("                if ( o[0] >= mn[0] && o[0] <= mx[0] && o[1] >= mn[1] && o[1] <= mx[1] && o[2] >= mn[2] && o[2] <= mx[2] )");
+                lavaFunc.AppendLine("                {");
+                lavaFunc.AppendLine("                    occupied = true;");
+                lavaFunc.AppendLine("                    break;");
+                lavaFunc.AppendLine("                }");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        if ( occupied )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            lastStepTime = getTime();");
+                lavaFunc.AppendLine("            if ( !pressed )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                pressed = true;");
+                lavaFunc.AppendLine("                plt moveTo( downPos, 0.06 );");
+                lavaFunc.AppendLine("                if ( hasSnd ) plt playSound( \"mc_rs_btn_on\" );");
+                lavaFunc.AppendLine("                for ( i = 0; i < targets.size; i++ )");
+                lavaFunc.AppendLine("                {");
+                lavaFunc.AppendLine("                    targets[i].mcRefCount++;");
+                lavaFunc.AppendLine("                    mcRedstoneUpdateMover( targets[i] );");
+                lavaFunc.AppendLine("                }");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        else if ( pressed && ( getTime() - lastStepTime >= holdMs ) )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            pressed = false;");
+                lavaFunc.AppendLine("            plt moveTo( upPos, 0.06 );");
+                lavaFunc.AppendLine("            if ( hasSnd ) plt playSound( \"mc_rs_btn_off\" );");
+                lavaFunc.AppendLine("            for ( i = 0; i < targets.size; i++ )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                targets[i].mcRefCount--;");
+                lavaFunc.AppendLine("                if ( targets[i].mcRefCount < 0 ) targets[i].mcRefCount = 0;");
+                lavaFunc.AppendLine("                mcRedstoneUpdateMover( targets[i] );");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("mcRedstoneUpdateMover( m )");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    wantOpen = m.mcInitOpen;");
+                lavaFunc.AppendLine("    if ( m.mcRefCount > 0 ) wantOpen = !m.mcInitOpen;");
+                lavaFunc.AppendLine("    if ( wantOpen == m.mcIsOpen ) return;");
+                lavaFunc.AppendLine("    m.mcIsOpen = wantOpen;");
+                lavaFunc.AppendLine("    m notify( \"mc_rs_state\" );");
+                lavaFunc.AppendLine("    if ( wantOpen )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        m notSolid();");
+                lavaFunc.AppendLine("        if ( m.mcHasSnd )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( m.mcIsIron ) m playSound( \"mc_rs_iron_open\" );");
+                lavaFunc.AppendLine("            else m playSound( \"mc_rs_wood_open\" );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        if ( m.mcInitOpen ) m rotateTo( (0, 0, 0), 0.22 );");
+                lavaFunc.AppendLine("        else m rotateTo( m.mcOpenAngles, 0.22 );");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("    else");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        if ( m.mcHasSnd )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( m.mcIsIron ) m playSound( \"mc_rs_iron_close\" );");
+                lavaFunc.AppendLine("            else m playSound( \"mc_rs_wood_close\" );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        if ( m.mcInitOpen ) m rotateTo( m.mcOpenAngles, 0.22 );");
+                lavaFunc.AppendLine("        else m rotateTo( (0, 0, 0), 0.22 );");
+                lavaFunc.AppendLine("        m thread mcRedstoneResolid();");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("mcRedstoneResolid()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    self endon( \"mc_rs_state\" );");
+                lavaFunc.AppendLine("    wait 0.22;");
+                lavaFunc.AppendLine("    self solid();");
+                lavaFunc.AppendLine("}");
+            }
+
             int compassRange = (int)Math.Max(1800, Math.Max(vol.WX, vol.WZ) * cfg.BlockScale * 1.05f);
             string mapGsc = $@"main()
 {{
@@ -1453,7 +1713,7 @@ namespace Mc2Iw4x.Iw4x
     maps\mp\_load::main();
 
     maps\mp\_compass::setupMiniMap(""compass_map_{mapName}"");
-{ambientLine}{lavaThreadLine}{waterThreadLine}{soundThreadLine}{levThreadLine}{dmgThreadLine}
+{ambientLine}{lavaThreadLine}{waterThreadLine}{soundThreadLine}{levThreadLine}{dmgThreadLine}{redstoneThreadLine}
     game[""attackers""] = ""axis"";
     game[""defenders""] = ""allies"";
 
