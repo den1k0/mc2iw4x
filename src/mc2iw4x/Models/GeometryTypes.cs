@@ -33,8 +33,8 @@ namespace Mc2Iw4x.Models
     public struct BlockState
     {
         public string Name;
-        public string Axis, Facing, Half, Type, Shape, Face, VertDir, Thick, Part;
-        public bool Open, Lit, Hanging, Powered, Waterlogged;
+        public string Axis, Facing, Half, Type, Shape, Face, VertDir, Thick, Part, Attachment;
+        public bool Open, Lit, Hanging, Powered, Waterlogged, Extended, Conditional;
         public string Hinge;
         public int Layers, Level, Rotation, Candles, Power, Amount;
         public bool FaceUp, FaceDown, FaceN, FaceS, FaceE, FaceW;

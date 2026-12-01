@@ -52,9 +52,20 @@ namespace Mc2Iw4x.Geometry
                 r = 1.00f; g = 0.94f; b = 0.84f;
                 return true;
             }
-            if (n == "minecraft:lava")
+            if (n == "minecraft:lava" || n == "minecraft:lava_cauldron")
             {
-                level = 15; r = 1.00f; g = 0.44f; b = 0.14f;
+                level = 15; r = 1.35f; g = 0.68f; b = 0.22f;
+                return true;
+            }
+            if (n == "minecraft:sea_pickle" && bs.Waterlogged)
+            {
+                level = Math.Min(15, 6 + Math.Max(1, bs.Amount) * 3);
+                r = 0.65f; g = 0.96f; b = 0.78f;
+                return true;
+            }
+            if (n == "minecraft:enchanting_table")
+            {
+                level = 7; r = 0.65f; g = 0.45f; b = 1.00f;
                 return true;
             }
             if (n == "minecraft:lantern")
@@ -206,10 +217,14 @@ namespace Mc2Iw4x.Geometry
                 int y = k % _wy; int x = k / _wy;
                 inQ[x, y, z] = false;
 
-                float nr = _lr[x, y, z] - stepDecay;
-                float ng = _lg[x, y, z] - stepDecay;
-                float nb = _lb[x, y, z] - stepDecay;
-                if (nr <= 0.02f && ng <= 0.02f && nb <= 0.02f) continue;
+                // Proportional decay preserves warm orange/cyan light color across the entire 14-block radius
+                // instead of killing lower channels (like lava's green/blue) after 2-4 blocks!
+                float maxC = Math.Max(_lr[x, y, z], Math.Max(_lg[x, y, z], _lb[x, y, z]));
+                if (maxC <= stepDecay + 0.02f) continue;
+                float scale = (maxC - stepDecay) / maxC;
+                float nr = _lr[x, y, z] * scale;
+                float ng = _lg[x, y, z] * scale;
+                float nb = _lb[x, y, z] * scale;
 
                 for (int d = 0; d < 6; d++)
                 {

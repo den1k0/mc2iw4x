@@ -35,6 +35,20 @@ namespace Mc2Iw4x.Textures
                         key = "sign_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
                     else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/banner/", StringComparison.OrdinalIgnoreCase))
                         key = "banner_" + Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/bed/", StringComparison.OrdinalIgnoreCase))
+                        key = "bed_" + Path.GetFileNameWithoutExtension(entry.Name) + "_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/skeleton/skeleton.png", StringComparison.OrdinalIgnoreCase))
+                        key = "mob_skeleton_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/skeleton/wither_skeleton.png", StringComparison.OrdinalIgnoreCase))
+                        key = "mob_wither_skeleton_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/zombie/zombie.png", StringComparison.OrdinalIgnoreCase))
+                        key = "mob_zombie_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/creeper/creeper.png", StringComparison.OrdinalIgnoreCase))
+                        key = "mob_creeper_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/piglin/piglin.png", StringComparison.OrdinalIgnoreCase))
+                        key = "mob_piglin_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/player/wide/steve.png", StringComparison.OrdinalIgnoreCase))
+                        key = "mob_steve_sheet";
 
                     if (key != null)
                     {
@@ -96,6 +110,28 @@ namespace Mc2Iw4x.Textures
                 }
                 return rgba;
             }
+        }
+
+        public byte[] ExtractSubRect(string sheetKey, int rx, int ry, int rw, int rh)
+        {
+            byte[] dst = new byte[rw * rh * 4];
+            if (!_jarTextures.TryGetValue(sheetKey, out byte[] raw))
+            {
+                for (int i = 0; i < dst.Length; i += 4) { dst[i] = 150; dst[i + 1] = 150; dst[i + 2] = 150; dst[i + 3] = 255; }
+                return dst;
+            }
+            using (var ms = new MemoryStream(raw))
+            using (var bmp = new Bitmap(ms))
+            {
+                for (int y = 0; y < rh; y++)
+                    for (int x = 0; x < rw; x++)
+                    {
+                        Color c = bmp.GetPixel(Math.Max(0, Math.Min(bmp.Width - 1, rx + x)), Math.Max(0, Math.Min(bmp.Height - 1, ry + y)));
+                        int di = (y * rw + x) * 4;
+                        dst[di] = c.R; dst[di + 1] = c.G; dst[di + 2] = c.B; dst[di + 3] = 255;
+                    }
+            }
+            return dst;
         }
 
         public static byte[] NearestUpscale(byte[] src, int sw, int sh, int dw, int dh)

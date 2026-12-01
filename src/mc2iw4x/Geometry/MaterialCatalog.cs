@@ -123,7 +123,7 @@ namespace Mc2Iw4x.Geometry
             n == "minecraft:kelp" || n == "minecraft:kelp_plant" || n == "minecraft:cave_vines" || n == "minecraft:cave_vines_plant" ||
             n == "minecraft:wheat" || n == "minecraft:carrots" || n == "minecraft:potatoes" || n == "minecraft:beetroots" || n == "minecraft:nether_wart" ||
             n == "minecraft:pale_hanging_moss" || n == "minecraft:big_dripleaf" || n == "minecraft:small_dripleaf" ||
-            n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") ||
+            n.EndsWith("_fungus") || n.EndsWith("_mushroom") || n.EndsWith("_sapling") || n == "minecraft:mangrove_propagule" ||
             n == "minecraft:crimson_roots" || n == "minecraft:warped_roots" || n == "minecraft:nether_sprouts" ||
             n == "minecraft:weeping_vines" || n == "minecraft:weeping_vines_plant" ||
             n == "minecraft:twisting_vines" || n == "minecraft:twisting_vines_plant" ||
@@ -149,7 +149,18 @@ namespace Mc2Iw4x.Geometry
             n == "minecraft:cake" || n == "minecraft:farmland" || n == "minecraft:cactus" || n == "minecraft:bamboo" ||
             n == "minecraft:azalea" || n == "minecraft:flowering_azalea" ||
             n == "minecraft:pink_petals" || n == "minecraft:leaf_litter" || n == "minecraft:wildflowers" ||
+            n == "minecraft:tripwire" || n == "minecraft:composter" ||
+            n == "minecraft:cauldron" || n == "minecraft:water_cauldron" || n == "minecraft:lava_cauldron" || n == "minecraft:powder_snow_cauldron" ||
             n == "minecraft:sculk_sensor" || n == "minecraft:calibrated_sculk_sensor" || n == "minecraft:sculk_shrieker";
+
+        public static bool IsAxisPillar(string n) =>
+            n.EndsWith("_log") || n.EndsWith("_stem") ||
+            n == "minecraft:basalt" || n == "minecraft:polished_basalt" ||
+            n == "minecraft:quartz_pillar" || n == "minecraft:purpur_pillar" ||
+            n == "minecraft:bone_block" || n == "minecraft:hay_block" ||
+            n == "minecraft:bamboo_block" || n == "minecraft:stripped_bamboo_block" ||
+            n == "minecraft:deepslate" || n == "minecraft:muddy_mangrove_roots" ||
+            n == "minecraft:ochre_froglight" || n == "minecraft:verdant_froglight" || n == "minecraft:pearlescent_froglight";
 
         public static bool IsGlassOrIce(string n) => n.Contains("glass") || n == "minecraft:ice" || n == "minecraft:slime_block" || n == "minecraft:honey_block" || n == "minecraft:beacon" || n.Contains("copper_grate");
 
@@ -159,7 +170,6 @@ namespace Mc2Iw4x.Geometry
             if (IsAirLike(n) || n == "minecraft:barrier" || n == "minecraft:water" || n == "minecraft:lava") return false;
             if (n == "minecraft:snow" && bs.Layers < 8) return false;
             if (n == "minecraft:dirt_path") return false;
-            if (n == "minecraft:hay_block" && (bs.Axis == "x" || bs.Axis == "z")) return false;
             if (n == "minecraft:barrel" && bs.Facing != "up" && bs.Facing != "down") return false;
             if (IsStairs(n) || IsWall(n) || IsFence(n) || IsDoor(n) || IsTrapdoor(n) || IsCarpet(n) || IsRail(n) || IsPaneOrBars(n) || IsBed(n) || IsSignOrBanner(n) || IsCrossPlant(n) || IsTorchOrSmall(n) || IsMicroBlock(n)) return false;
             if (IsSlab(n) && bs.Type != "double") return false;
@@ -232,7 +242,9 @@ namespace Mc2Iw4x.Geometry
             IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
 
             int id = Materials.Count;
-            bool isCutout = isTransparent && alphaOverride == 0 && pngName != "white_stained_glass" && pngName != "ice" && pngName != "water_still";
+            bool isCutout = isTransparent && alphaOverride == 0
+                && pngName != "glass" && !pngName.EndsWith("_stained_glass") && !pngName.Contains("glass_pane_top")
+                && pngName != "ice" && pngName != "water_still" && pngName != "tripwire";
             Materials.Add(new MatDef
             {
                 Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
@@ -259,6 +271,27 @@ namespace Mc2Iw4x.Geometry
             {
                 Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
                 IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = isGlossy,
+                IsSky = false, SurfType = surfType,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public int RegisterSubRectMat(string key, string sheetKey, int rx, int ry, int rw, int rh, int surfType)
+        {
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] sub = _texLoader.ExtractSubRect(sheetKey, rx, ry, rw, rh);
+            long sr = 0, sg = 0, sb = 0, cnt = Math.Max(1, rw * rh);
+            for (int i = 0; i < sub.Length; i += 4) { sr += sub[i]; sg += sub[i + 1]; sb += sub[i + 2]; }
+            byte[] up = MinecraftTextureLoader.NearestUpscale(sub, rw, rh, 128, 128);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(128, 128, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
                 IsSky = false, SurfType = surfType,
                 AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
             });
@@ -416,8 +449,21 @@ namespace Mc2Iw4x.Geometry
             if (n == "crimson_nylium") return (face == 0) ? "crimson_nylium" : (face == 1 ? "netherrack" : "crimson_nylium_side");
             if (n == "warped_nylium") return (face == 0) ? "warped_nylium" : (face == 1 ? "netherrack" : "warped_nylium_side");
             if (n == "blackstone") return (face <= 1) ? "blackstone_top" : "blackstone";
-            if (n == "basalt" || n == "polished_basalt") return (face <= 1) ? (n + "_top") : (n + "_side");
-            if (n == "deepslate") return (face <= 1) ? "deepslate_top" : "deepslate";
+            string axPillar = string.IsNullOrEmpty(bs.Axis) ? "y" : bs.Axis;
+            bool isPillarEnd = (axPillar == "y" && face <= 1) || (axPillar == "x" && (face == 2 || face == 3)) || (axPillar == "z" && (face == 4 || face == 5));
+            if (n == "basalt" || n == "polished_basalt") return isPillarEnd ? (n + "_top") : (n + "_side");
+            if (n == "deepslate") return isPillarEnd ? "deepslate_top" : "deepslate";
+            if (n == "command_block" || n == "repeating_command_block" || n == "chain_command_block")
+            {
+                string fc = string.IsNullOrEmpty(bs.Facing) ? "north" : bs.Facing;
+                bool isF = (fc == "up" && face == 0) || (fc == "down" && face == 1) || (fc == "east" && face == 2) || (fc == "west" && face == 3) || (fc == "north" && face == 4) || (fc == "south" && face == 5);
+                bool isB = (fc == "up" && face == 1) || (fc == "down" && face == 0) || (fc == "east" && face == 3) || (fc == "west" && face == 2) || (fc == "north" && face == 5) || (fc == "south" && face == 4);
+                if (isF) return n + "_front";
+                if (isB) return n + "_back";
+                return bs.Conditional ? (n + "_conditional") : (n + "_side");
+            }
+            if (n == "mangrove_propagule") { isTrans = true; isDouble = true; return (bs.Hanging && _texLoader.ContainsKey("mangrove_propagule_hanging")) ? "mangrove_propagule_hanging" : "mangrove_propagule"; }
+            if (n == "tripwire") { isTrans = true; isDouble = true; return "tripwire"; }
             if (n == "reinforced_deepslate") return (face == 0) ? "reinforced_deepslate_top" : (face == 1 ? "reinforced_deepslate_bottom" : "reinforced_deepslate_side");
             if (n == "ancient_debris") return (face <= 1) ? "ancient_debris_top" : "ancient_debris_side";
             if (n == "lodestone") return (face <= 1) ? "lodestone_top" : "lodestone_side";
@@ -442,14 +488,14 @@ namespace Mc2Iw4x.Geometry
             if (n == "wildflowers") { isTrans = true; isDouble = true; return (face == 5 && _texLoader.ContainsKey("wildflowers_stem")) ? "wildflowers_stem" : "wildflowers"; }
             if (n == "leaf_litter") { isTrans = true; isDouble = true; applyTint = true; tR = 166; tG = 114; tB = 64; return "leaf_litter"; }
             if (n == "crafter") return (face == 0) ? "crafter_top" : (face == 1 ? "crafter_bottom" : (face == 2 ? "crafter_south" : "crafter_east"));
-            if (n == "ochre_froglight" || n == "verdant_froglight" || n == "pearlescent_froglight") return (face <= 1) ? (n + "_top") : (n + "_side");
+            if (n == "ochre_froglight" || n == "verdant_froglight" || n == "pearlescent_froglight") return isPillarEnd ? (n + "_top") : (n + "_side");
             if (n == "quartz_block" || n == "smooth_quartz") return (face == 0) ? "quartz_block_top" : (face == 1 ? "quartz_block_bottom" : "quartz_block_side");
             if (n == "chiseled_quartz_block") return (face <= 1) ? "chiseled_quartz_block_top" : "chiseled_quartz_block";
-            if (n == "muddy_mangrove_roots") return (face <= 1) ? "muddy_mangrove_roots_top" : "muddy_mangrove_roots_side";
+            if (n == "muddy_mangrove_roots") return isPillarEnd ? "muddy_mangrove_roots_top" : "muddy_mangrove_roots_side";
             if (n == "mangrove_roots") { isTrans = true; isDouble = true; return (face <= 1) ? "mangrove_roots_top" : "mangrove_roots_side"; }
             if (n == "creaking_heart") return (face <= 1) ? "creaking_heart_top" : "creaking_heart";
             if (n == "chiseled_tuff" || n == "chiseled_tuff_bricks") return (face <= 1) ? (n + "_top") : n;
-            if (n == "bamboo_block" || n == "stripped_bamboo_block") return (face <= 1) ? (n + "_top") : n;
+            if (n == "bamboo_block" || n == "stripped_bamboo_block") return isPillarEnd ? (n + "_top") : n;
             if (n == "bamboo") return "bamboo_stalk";
             if (n.Contains("copper_grate")) { isTrans = true; isDouble = true; isGlossy = true; return _texLoader.ContainsKey(n) ? n : "copper_grate"; }
             if (n.Contains("copper_bulb")) { isGlossy = true; string cn = bs.Lit ? (n + "_lit") : n; return _texLoader.ContainsKey(cn) ? cn : n; }
@@ -518,6 +564,7 @@ namespace Mc2Iw4x.Geometry
                 return "grass_block_side";
             }
             if (n == "spruce_leaves") { applyTint = true; tR = 97; tG = 153; tB = 97; opaqueLeavesBack = true; return "spruce_leaves"; }
+            if (n == "mangrove_leaves") { applyTint = true; tR = 122; tG = 178; tB = 64; opaqueLeavesBack = true; return "mangrove_leaves"; }
             if (n == "oak_leaves" || n == "acacia_leaves" || n == "dark_oak_leaves" || n == "jungle_leaves") { applyTint = true; tR = _foliageR; tG = _foliageG; tB = _foliageB; opaqueLeavesBack = true; return n; }
             if (n == "birch_leaves") { applyTint = true; tR = 128; tG = 167; tB = 85; opaqueLeavesBack = true; return "birch_leaves"; }
             if (n == "short_grass" || n == "grass") { isTrans = true; isDouble = true; applyTint = true; tR = _grassR; tG = _grassG; tB = _grassB; return _texLoader.ContainsKey("short_grass") ? "short_grass" : "grass"; }
@@ -527,12 +574,15 @@ namespace Mc2Iw4x.Geometry
             if (n == "lily_pad") { isTrans = true; isDouble = true; applyTint = true; tR = 54; tG = 148; tB = 72; return "lily_pad"; }
             if (n == "water") { isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 175; return "water_still"; }
 
-            if (n == "glass" || n == "glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return "glass"; }
+            if (n == "glass") { isTrans = true; isDouble = true; isGlossy = true; return "glass"; }
+            if (n == "glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return (face == 5 && _texLoader.ContainsKey("glass_pane_top")) ? "glass_pane_top" : "glass"; }
             if (n == "tinted_glass") { isTrans = true; isDouble = true; isGlossy = true; alphaOverride = 200; return _texLoader.ContainsKey("tinted_glass") ? "tinted_glass" : "glass"; }
-            if (n == "white_stained_glass" || n == "white_stained_glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return "white_stained_glass"; }
+            if (n == "white_stained_glass") { isTrans = true; isDouble = true; isGlossy = true; return "white_stained_glass"; }
+            if (n == "white_stained_glass_pane") { isTrans = true; isDouble = true; isGlossy = true; return (face == 5 && _texLoader.ContainsKey("white_stained_glass_pane_top")) ? "white_stained_glass_pane_top" : "white_stained_glass"; }
             if (n.EndsWith("_stained_glass") || n.EndsWith("_stained_glass_pane"))
             {
                 isTrans = true; isDouble = true; isGlossy = true;
+                if (face == 5 && n.EndsWith("_pane") && _texLoader.ContainsKey(n + "_top")) return n + "_top";
                 string gtex = n.EndsWith("_pane") ? n.Substring(0, n.Length - 5) : n;
                 return _texLoader.ContainsKey(gtex) ? gtex : "white_stained_glass";
             }
@@ -604,14 +654,9 @@ namespace Mc2Iw4x.Geometry
                 string logBase = n.Substring(0, n.Length - 5) + "_log";
                 if (_texLoader.ContainsKey(logBase)) return logBase;
             }
-            if (n == "hay_block") return (face <= 1) ? "hay_block_top" : "hay_block_side";
-            if (n == "bone_block")
-            {
-                string ax = string.IsNullOrEmpty(bs.Axis) ? "y" : bs.Axis;
-                bool isEnd = (ax == "y" && face <= 1) || (ax == "x" && (face == 2 || face == 3)) || (ax == "z" && (face == 4 || face == 5));
-                return isEnd ? "bone_block_top" : "bone_block_side";
-            }
-            if (n == "quartz_pillar" || n == "purpur_pillar") return (face <= 1) ? (n + "_top") : n;
+            if (n == "hay_block") return isPillarEnd ? "hay_block_top" : "hay_block_side";
+            if (n == "bone_block") return isPillarEnd ? "bone_block_top" : "bone_block_side";
+            if (n == "quartz_pillar" || n == "purpur_pillar") return isPillarEnd ? (n + "_top") : n;
             if (n == "sandstone" || n == "red_sandstone") return (face == 0) ? (n + "_top") : (face == 1 ? (n + "_bottom") : n);
             if (n == "chiseled_sandstone" || n == "cut_sandstone") return (face <= 1) ? "sandstone_top" : n;
             if (n == "smooth_stone" || n == "smooth_stone_slab") return (n == "smooth_stone_slab" && face >= 2) ? "smooth_stone_slab_side" : "smooth_stone";
@@ -631,18 +676,26 @@ namespace Mc2Iw4x.Geometry
             if (n == "fletching_table") return (face == 0) ? "fletching_table_top" : (face == 1 ? "birch_planks" : "fletching_table_front");
             if (n == "smithing_table") return (face == 0) ? "smithing_table_top" : (face == 1 ? "smithing_table_bottom" : "smithing_table_front");
             if (n == "loom") return (face == 0) ? "loom_top" : (face == 1 ? "loom_bottom" : "loom_front");
-            if (n == "composter") return (face == 0) ? "composter_top" : (face == 1 ? "composter_bottom" : "composter_side");
-            if (n == "furnace") return (face <= 1) ? "furnace_top" : (face == 2 ? (bs.Lit ? "furnace_front_on" : "furnace_front") : "furnace_side");
-            if (n == "blast_furnace") return (face <= 1) ? "blast_furnace_top" : (face == 2 ? (bs.Lit ? "blast_furnace_front_on" : "blast_furnace_front") : "blast_furnace_side");
-            if (n == "smoker") return (face <= 1) ? "smoker_top" : (face == 2 ? (bs.Lit ? "smoker_front_on" : "smoker_front") : "smoker_side");
-            if (n == "dispenser" || n == "dropper") return (face <= 1) ? "furnace_top" : (face == 2 ? (n + "_front") : "furnace_side");
-            if (n == "observer") return (face <= 1) ? "observer_top" : (face == 2 ? "observer_front" : "observer_side");
-            if (n == "piston" || n == "sticky_piston") return (face == 0) ? (n == "sticky_piston" ? "piston_top_sticky" : "piston_top") : (face == 1 ? "piston_bottom" : "piston_side");
-            if (n == "piston_head") return "piston_top";
+            if (n == "composter") return (face == 5) ? (bs.Level >= 8 ? "composter_ready" : "composter_compost") : (face == 0 ? "composter_top" : (face == 1 ? "composter_bottom" : "composter_side"));
+            if (n == "furnace") return (face <= 1) ? "furnace_top" : (isFrontFace(face) ? (bs.Lit ? "furnace_front_on" : "furnace_front") : "furnace_side");
+            if (n == "blast_furnace") return (face <= 1) ? "blast_furnace_top" : (isFrontFace(face) ? (bs.Lit ? "blast_furnace_front_on" : "blast_furnace_front") : "blast_furnace_side");
+            if (n == "smoker") return (face <= 1) ? "smoker_top" : (isFrontFace(face) ? (bs.Lit ? "smoker_front_on" : "smoker_front") : "smoker_side");
+            if (n == "dispenser" || n == "dropper") return (face <= 1) ? "furnace_top" : (isFrontFace(face) ? (n + "_front") : "furnace_side");
+            if (n == "observer") return (face <= 1) ? "observer_top" : (isFrontFace(face) ? "observer_front" : "observer_side");
+            if (n == "piston" || n == "sticky_piston")
+            {
+                string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                bool isF = (fc == "up" && face == 0) || (fc == "down" && face == 1) || (fc == "east" && face == 2) || (fc == "west" && face == 3) || (fc == "north" && face == 4) || (fc == "south" && face == 5);
+                bool isB = (fc == "up" && face == 1) || (fc == "down" && face == 0) || (fc == "east" && face == 3) || (fc == "west" && face == 2) || (fc == "north" && face == 5) || (fc == "south" && face == 4);
+                if (isF) return bs.Extended ? "piston_inner" : (n == "sticky_piston" ? "piston_top_sticky" : "piston_top");
+                if (isB) return "piston_bottom";
+                return "piston_side";
+            }
+            if (n == "piston_head") return (face == 0 && bs.Type == "sticky") ? "piston_top_sticky" : "piston_top";
             if (n == "jukebox") return (face == 0) ? "jukebox_top" : "jukebox_side";
             if (n == "tnt") return (face == 0) ? "tnt_top" : (face == 1 ? "tnt_bottom" : "tnt_side");
             if (n == "target") return (face <= 1) ? "target_top" : "target_side";
-            if (n == "pumpkin" || n == "carved_pumpkin" || n == "jack_o_lantern") return (face <= 1) ? "pumpkin_top" : (face == 2 && n != "pumpkin" ? (n == "jack_o_lantern" ? "jack_o_lantern" : "carved_pumpkin") : "pumpkin_side");
+            if (n == "pumpkin" || n == "carved_pumpkin" || n == "jack_o_lantern") return (face <= 1) ? "pumpkin_top" : (isFrontFace(face) && n != "pumpkin" ? (n == "jack_o_lantern" ? "jack_o_lantern" : "carved_pumpkin") : "pumpkin_side");
             if (n == "podzol") return (face == 0) ? "podzol_top" : (face == 1 ? "dirt" : "podzol_side");
             if (n == "mycelium") return (face == 0) ? "mycelium_top" : (face == 1 ? "dirt" : "mycelium_side");
             if (n == "dried_kelp_block") return (face <= 1) ? "dried_kelp_top" : "dried_kelp_side";
@@ -650,11 +703,22 @@ namespace Mc2Iw4x.Geometry
             if (n == "daylight_detector") return (face == 0) ? "daylight_detector_top" : "daylight_detector_side";
             if (n == "anvil" || n == "chipped_anvil" || n == "damaged_anvil") return (face == 0) ? (n + "_top") : "anvil";
             if (n == "hopper") return (face == 0) ? "hopper_top" : "hopper_outside";
-            if (n.EndsWith("cauldron")) return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
+            if (n.EndsWith("cauldron"))
+            {
+                if (face == 4) return "cauldron_inner";
+                if (face == 5)
+                {
+                    if (n == "lava_cauldron") { isGlossy = true; return "lava_still"; }
+                    if (n == "powder_snow_cauldron") return "powder_snow";
+                    isTrans = true; isDouble = true; isGlossy = true; applyTint = true; tR = _waterR; tG = _waterG; tB = _waterB; alphaOverride = 185;
+                    return "water_still";
+                }
+                return (face == 0) ? "cauldron_top" : (face == 1 ? "cauldron_bottom" : "cauldron_side");
+            }
             if (n == "lectern") return (face == 0) ? "lectern_top" : "lectern_sides";
             if (n == "stonecutter") { if (face == 5) { isTrans = true; isDouble = true; return "stonecutter_saw"; } return (face == 0) ? "stonecutter_top" : (face == 1 ? "stonecutter_bottom" : "stonecutter_side"); }
-            if (n == "grindstone") return "grindstone_side";
-            if (n == "bell") return "bell_side";
+            if (n == "grindstone") return (face == 0) ? "grindstone_round" : (face == 1 ? "grindstone_pivot" : "grindstone_side");
+            if (n == "bell") return (face == 0) ? "bell_top" : (face == 1 ? "bell_bottom" : "bell_side");
             if (n == "decorated_pot") return "terracotta";
             if (n == "chest" || n == "trapped_chest") return "oak_planks";
             if (n == "ender_chest") return "obsidian";

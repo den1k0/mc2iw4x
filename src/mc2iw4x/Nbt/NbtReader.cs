@@ -133,6 +133,7 @@ namespace Mc2Iw4x.Nbt
                 if ((v = g("face")) != null) bs.Face = v;
                 if ((v = g("hinge")) != null) bs.Hinge = v;
                 if ((v = g("part")) != null) bs.Part = v;
+                if ((v = g("attachment")) != null) bs.Attachment = v;
                 if ((v = g("vertical_direction")) != null) bs.VertDir = v;
                 if ((v = g("thickness")) != null) bs.Thick = v;
                 if ((v = g("open")) != null) bs.Open = (v == "true");
@@ -140,6 +141,8 @@ namespace Mc2Iw4x.Nbt
                 if ((v = g("hanging")) != null) bs.Hanging = (v == "true");
                 if ((v = g("powered")) != null) bs.Powered = (v == "true");
                 if ((v = g("waterlogged")) != null) bs.Waterlogged = (v == "true");
+                if ((v = g("extended")) != null) bs.Extended = (v == "true");
+                if ((v = g("conditional")) != null) bs.Conditional = (v == "true");
                 if ((v = g("layers")) != null) int.TryParse(v, out bs.Layers);
                 if ((v = g("level")) != null) int.TryParse(v, out bs.Level);
                 if ((v = g("rotation")) != null) int.TryParse(v, out bs.Rotation);
@@ -147,6 +150,7 @@ namespace Mc2Iw4x.Nbt
                 if ((v = g("power")) != null) int.TryParse(v, out bs.Power);
                 if ((v = g("flower_amount")) != null) int.TryParse(v, out bs.Amount);
                 if ((v = g("segment_amount")) != null) int.TryParse(v, out bs.Amount);
+                if ((v = g("pickles")) != null) int.TryParse(v, out bs.Amount);
                 if ((v = g("up")) != null) bs.FaceUp = (v == "true");
                 if ((v = g("down")) != null) bs.FaceDown = (v == "true");
                 if ((v = g("north")) != null) { bs.FaceN = (v == "true"); bs.WallN = v; }

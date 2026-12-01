@@ -18,6 +18,7 @@ namespace Mc2Iw4x.Geometry
 
         public List<ColBox> ColBoxes { get; } = new List<ColBox>();
         public List<ColBox> LavaBoxes { get; } = new List<ColBox>();
+        public List<ColBox> WaterBoxes { get; } = new List<ColBox>();
         public WorldLighter Lighter { get; set; }
         public List<BspPlane> BspPlanes { get; } = new List<BspPlane>();
         public List<BspNode> BspNodes { get; } = new List<BspNode>();
@@ -154,6 +155,24 @@ namespace Mc2Iw4x.Geometry
             EmitQuadExactUV(matIdx, a, b, c, d, 0, dv, du, dv, du, 0, 0, 0, normal);
         }
 
+        private void EmitQuadOriented(int matIdx, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, Vec3 topDir)
+        {
+            Vec3 eU = (b - a).Normalized();
+            Vec3 eV = (d - a).Normalized();
+            float dV = Vec3.Dot(eV, topDir);
+            float dU = Vec3.Dot(eU, topDir);
+            if (Math.Abs(dV) >= Math.Abs(dU))
+            {
+                if (dV >= 0) EmitQuadExactUV(matIdx, a, b, c, d, 0, 1, 1, 1, 1, 0, 0, 0, normal);
+                else         EmitQuadExactUV(matIdx, a, b, c, d, 1, 0, 0, 0, 0, 1, 1, 1, normal);
+            }
+            else
+            {
+                if (dU >= 0) EmitQuadExactUV(matIdx, a, b, c, d, 0, 1, 0, 0, 1, 0, 1, 1, normal);
+                else         EmitQuadExactUV(matIdx, a, b, c, d, 1, 0, 1, 1, 0, 1, 0, 0, normal);
+            }
+        }
+
         private void EmitBox6(int mTop, int mBot, int mPX, int mNX, int mNY, int mPY, Vec3 mn, Vec3 mx)
         {
             float x0 = mn.X, y0 = mn.Y, z0 = mn.Z, x1 = mx.X, y1 = mx.Y, z1 = mx.Z;
@@ -237,19 +256,46 @@ namespace Mc2Iw4x.Geometry
                         float y0 = MzToWy(z + 1), y1 = MzToWy(z);
                         float z0 = MyToWz(y), z1 = MyToWz(y + 1);
 
+                        bool isPillar = MaterialCatalog.IsAxisPillar(bs.Name);
+                        bool isDir6 = bs.Name == "minecraft:piston" || bs.Name == "minecraft:sticky_piston" ||
+                                      bs.Name == "minecraft:command_block" || bs.Name == "minecraft:repeating_command_block" || bs.Name == "minecraft:chain_command_block";
+                        bool useDirUV = (isPillar && (bs.Axis == "x" || bs.Axis == "z")) || isDir6;
+                        Vec3 topDir = new Vec3(0, 0, 1);
+                        if (isPillar)
+                        {
+                            if (bs.Axis == "x") topDir = new Vec3(1, 0, 0);
+                            else if (bs.Axis == "z") topDir = new Vec3(0, 1, 0);
+                        }
+                        else if (isDir6)
+                        {
+                            string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                            if (fc == "down") topDir = new Vec3(0, 0, -1);
+                            else if (fc == "east") topDir = new Vec3(1, 0, 0);
+                            else if (fc == "west") topDir = new Vec3(-1, 0, 0);
+                            else if (fc == "north") topDir = new Vec3(0, 1, 0);
+                            else if (fc == "south") topDir = new Vec3(0, -1, 0);
+                        }
+                        Action<int, Vec3, Vec3, Vec3, Vec3, Vec3> emitCubeFace = (mat, qa, qb, qc, qd, qn) =>
+                        {
+                            if (useDirUV && Math.Abs(Vec3.Dot(qn, topDir)) < 0.5f)
+                                EmitQuadOriented(mat, qa, qb, qc, qd, qn, topDir);
+                            else
+                                EmitQuad(mat, qa, qb, qc, qd, qn);
+                        };
+
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y + 1, z))
-                            EmitQuad(_cat.GetFaceMat(bs, 0, snowyAbove), new Vec3(x0, y0, z1), new Vec3(x1, y0, z1), new Vec3(x1, y1, z1), new Vec3(x0, y1, z1), new Vec3(0, 0, 1));
+                            emitCubeFace(_cat.GetFaceMat(bs, 0, snowyAbove), new Vec3(x0, y0, z1), new Vec3(x1, y0, z1), new Vec3(x1, y1, z1), new Vec3(x0, y1, z1), new Vec3(0, 0, 1));
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y - 1, z))
-                            EmitQuad(_cat.GetFaceMat(bs, 1, snowyAbove), new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), new Vec3(0, 0, -1));
+                            emitCubeFace(_cat.GetFaceMat(bs, 1, snowyAbove), new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), new Vec3(0, 0, -1));
                         int dxE = _cfg.MirrorX ? -1 : 1;
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x + dxE, y, z))
-                            EmitQuad(_cat.GetFaceMat(bs, 2, snowyAbove), new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), new Vec3(1, 0, 0));
+                            emitCubeFace(_cat.GetFaceMat(bs, 2, snowyAbove), new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), new Vec3(1, 0, 0));
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x - dxE, y, z))
-                            EmitQuad(_cat.GetFaceMat(bs, 3, snowyAbove), new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z1), new Vec3(x0, y1, z1), new Vec3(-1, 0, 0));
+                            emitCubeFace(_cat.GetFaceMat(bs, 3, snowyAbove), new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z1), new Vec3(x0, y1, z1), new Vec3(-1, 0, 0));
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z - 1))
-                            EmitQuad(_cat.GetFaceMat(bs, 4, snowyAbove), new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), new Vec3(0, 1, 0));
+                            emitCubeFace(_cat.GetFaceMat(bs, 4, snowyAbove), new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), new Vec3(0, 1, 0));
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
-                            EmitQuad(_cat.GetFaceMat(bs, 5, snowyAbove), new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), new Vec3(0, -1, 0));
+                            emitCubeFace(_cat.GetFaceMat(bs, 5, snowyAbove), new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), new Vec3(0, -1, 0));
                     }
 
             // 2. Non-cube, transparent, directional, and detailed 3D Minecraft blocks
@@ -503,21 +549,52 @@ namespace Mc2Iw4x.Geometry
                             continue;
                         }
 
-                        // Glass Panes
+                        // Glass Panes (TRUE 3D 2px-thick glass panes with glass_pane_top rim edges and alpha-blended faces!)
                         if (MaterialCatalog.IsPaneOrBars(n))
                         {
-                            int m = _cat.GetFaceMat(bs, 2, false);
+                            int mFace = _cat.GetFaceMat(bs, 2, false);
+                            int mRim = _cat.GetFaceMat(bs, 5, false);
                             bool ce = bs.FaceE, cw = bs.FaceW, cn = bs.FaceN, cs2 = bs.FaceS;
+                            // Always emit center 2px post top/bottom/exposed sides
                             if (!ce && !cw && !cn && !cs2)
                             {
-                                EmitBoxExactUV(m, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z1), 7f/16f, 0, 9f/16f, 1, 7f/16f, 7f/16f, 9f/16f, 9f/16f, 7f/16f, 7f/16f, 9f/16f, 9f/16f);
+                                EmitBoxExactUV(mRim, new Vec3(xm - px, ym - px, z0), new Vec3(xm + px, ym + px, z1), 7f/16f, 0, 9f/16f, 1, 7f/16f, 7f/16f, 9f/16f, 9f/16f, 7f/16f, 7f/16f, 9f/16f, 9f/16f);
                                 _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 1.5f*px, ym - 1.5f*px, z0), Max = new Vec3(xm + 1.5f*px, ym + 1.5f*px, z1), MatIdx = cm });
                                 continue;
                             }
-                            if (ce) { EmitQuadExactUV(m, new Vec3(xm, ym, z0), new Vec3(x1, ym, z0), new Vec3(x1, ym, z1), new Vec3(xm, ym, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(0, -1, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, ym - 2f, z0), Max = new Vec3(x1, ym + 2f, z1), MatIdx = cm }); }
-                            if (cw) { EmitQuadExactUV(m, new Vec3(x0, ym, z0), new Vec3(xm, ym, z0), new Vec3(xm, ym, z1), new Vec3(x0, ym, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(0, -1, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - 2f, z0), Max = new Vec3(xm, ym + 2f, z1), MatIdx = cm }); }
-                            if (cn) { EmitQuadExactUV(m, new Vec3(xm, ym, z0), new Vec3(xm, y1, z0), new Vec3(xm, y1, z1), new Vec3(xm, ym, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(1, 0, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, ym, z0), Max = new Vec3(xm + 2f, y1, z1), MatIdx = cm }); }
-                            if (cs2) { EmitQuadExactUV(m, new Vec3(xm, y0, z0), new Vec3(xm, ym, z0), new Vec3(xm, ym, z1), new Vec3(xm, y0, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(1, 0, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, y0, z0), Max = new Vec3(xm + 2f, ym, z1), MatIdx = cm }); }
+                            float py0 = ym - px, py1 = ym + px, px0 = xm - px, px1 = xm + px;
+                            if (ce)
+                            {
+                                EmitQuadExactUV(mFace, new Vec3(xm, py0, z0), new Vec3(x1, py0, z0), new Vec3(x1, py0, z1), new Vec3(xm, py0, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(mFace, new Vec3(x1, py1, z0), new Vec3(xm, py1, z0), new Vec3(xm, py1, z1), new Vec3(x1, py1, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(mRim, new Vec3(xm, py0, z1), new Vec3(x1, py0, z1), new Vec3(x1, py1, z1), new Vec3(xm, py1, z1), 7f/16f, 1, 7f/16f, 0.5f, 9f/16f, 0.5f, 9f/16f, 1, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mRim, new Vec3(xm, py1, z0), new Vec3(x1, py1, z0), new Vec3(x1, py0, z0), new Vec3(xm, py0, z0), 7f/16f, 1, 7f/16f, 0.5f, 9f/16f, 0.5f, 9f/16f, 1, new Vec3(0, 0, -1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, ym - 2f, z0), Max = new Vec3(x1, ym + 2f, z1), MatIdx = cm });
+                            }
+                            if (cw)
+                            {
+                                EmitQuadExactUV(mFace, new Vec3(x0, py0, z0), new Vec3(xm, py0, z0), new Vec3(xm, py0, z1), new Vec3(x0, py0, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(mFace, new Vec3(xm, py1, z0), new Vec3(x0, py1, z0), new Vec3(x0, py1, z1), new Vec3(xm, py1, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(mRim, new Vec3(x0, py0, z1), new Vec3(xm, py0, z1), new Vec3(xm, py1, z1), new Vec3(x0, py1, z1), 7f/16f, 0.5f, 7f/16f, 0, 9f/16f, 0, 9f/16f, 0.5f, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mRim, new Vec3(x0, py1, z0), new Vec3(xm, py1, z0), new Vec3(xm, py0, z0), new Vec3(x0, py0, z0), 7f/16f, 0.5f, 7f/16f, 0, 9f/16f, 0, 9f/16f, 0.5f, new Vec3(0, 0, -1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - 2f, z0), Max = new Vec3(xm, ym + 2f, z1), MatIdx = cm });
+                            }
+                            if (cn)
+                            {
+                                EmitQuadExactUV(mFace, new Vec3(px1, ym, z0), new Vec3(px1, y1, z0), new Vec3(px1, y1, z1), new Vec3(px1, ym, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(mFace, new Vec3(px0, y1, z0), new Vec3(px0, ym, z0), new Vec3(px0, ym, z1), new Vec3(px0, y1, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(mRim, new Vec3(px0, ym, z1), new Vec3(px1, ym, z1), new Vec3(px1, y1, z1), new Vec3(px0, y1, z1), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0.5f, 7f/16f, 0.5f, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mRim, new Vec3(px0, y1, z0), new Vec3(px1, y1, z0), new Vec3(px1, ym, z0), new Vec3(px0, ym, z0), 7f/16f, 1, 9f/16f, 1, 9f/16f, 0.5f, 7f/16f, 0.5f, new Vec3(0, 0, -1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, ym, z0), Max = new Vec3(xm + 2f, y1, z1), MatIdx = cm });
+                            }
+                            if (cs2)
+                            {
+                                EmitQuadExactUV(mFace, new Vec3(px1, y0, z0), new Vec3(px1, ym, z0), new Vec3(px1, ym, z1), new Vec3(px1, y0, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(mFace, new Vec3(px0, ym, z0), new Vec3(px0, y0, z0), new Vec3(px0, y0, z1), new Vec3(px0, ym, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(mRim, new Vec3(px0, y0, z1), new Vec3(px1, y0, z1), new Vec3(px1, ym, z1), new Vec3(px0, ym, z1), 7f/16f, 0.5f, 9f/16f, 0.5f, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mRim, new Vec3(px0, ym, z0), new Vec3(px1, ym, z0), new Vec3(px1, y0, z0), new Vec3(px0, y0, z0), 7f/16f, 0.5f, 9f/16f, 0.5f, 9f/16f, 0, 7f/16f, 0, new Vec3(0, 0, -1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, y0, z0), Max = new Vec3(xm + 2f, ym, z1), MatIdx = cm });
+                            }
                             continue;
                         }
 
@@ -678,8 +755,21 @@ namespace Mc2Iw4x.Geometry
                         if (n == "minecraft:lily_pad")
                         {
                             int m = _cat.GetFaceMat(bs, 0, false);
-                            float hz = z0 + 0.8f;
+                            float hz = z0 + 0.9f;
                             EmitQuadExactUV(m, new Vec3(x0, y0, hz), new Vec3(x1, y0, hz), new Vec3(x1, y1, hz), new Vec3(x0, y1, hz), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + px, y0 + px, z0), Max = new Vec3(x1 - px, y1 - px, z0 + 1.5f), MatIdx = MaterialCatalog.CMAT_FOLIAGE });
+                            continue;
+                        }
+                        if (n == "minecraft:tripwire")
+                        {
+                            int m = _cat.GetFaceMat(bs, 0, false);
+                            float tz = z0 + 1.5f * px, tw = 0.8f * px;
+                            bool cN = bs.FaceN, cS = bs.FaceS, cE = bs.FaceE, cW = bs.FaceW;
+                            if (!cN && !cS && !cE && !cW) { cN = true; cS = true; }
+                            if (cN || cS)
+                                EmitQuadExactUV(m, new Vec3(xm - tw, cS ? y0 : ym, tz), new Vec3(xm + tw, cS ? y0 : ym, tz), new Vec3(xm + tw, cN ? y1 : ym, tz), new Vec3(xm - tw, cN ? y1 : ym, tz), 0, 2f/16f, 0, 0, 1, 0, 1, 2f/16f, new Vec3(0, 0, 1));
+                            if (cE || cW)
+                                EmitQuadExactUV(m, new Vec3(cW ? x0 : xm, ym - tw, tz), new Vec3(cE ? x1 : xm, ym - tw, tz), new Vec3(cE ? x1 : xm, ym + tw, tz), new Vec3(cW ? x0 : xm, ym + tw, tz), 0, 2f/16f, 1, 2f/16f, 1, 0, 0, 0, new Vec3(0, 0, 1));
                             continue;
                         }
                         if (n == "minecraft:redstone_wire")
@@ -708,9 +798,31 @@ namespace Mc2Iw4x.Geometry
                         }
                         if (MaterialCatalog.IsBed(n))
                         {
-                            int m = _cat.GetFaceMat(bs, 0, false);
-                            EmitBox(m, new Vec3(x0, y0, z0 + 3*px), new Vec3(x1, y1, z0 + 9*px));
-                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z0 + 9*px), MatIdx = MaterialCatalog.CMAT_CLOTH });
+                            string bn = n.StartsWith("minecraft:") ? n.Substring(10) : n;
+                            string bCol = bn.Substring(0, bn.Length - 4);
+                            string sheet = "bed_" + bCol + "_sheet";
+                            bool isHead = (bs.Part == "head");
+                            int mTop = _cat.RegisterSubRectMat($"bed_{bCol}_{(isHead ? "head" : "foot")}_top", sheet, 6, isHead ? 6 : 28, 16, 16, 4);
+                            int mSide = _cat.RegisterSubRectMat($"bed_{bCol}_{(isHead ? "head" : "foot")}_side", sheet, 0, isHead ? 6 : 28, 6, 16, 4);
+                            int mEnd = _cat.RegisterSubRectMat($"bed_{bCol}_{(isHead ? "head" : "foot")}_end", sheet, 6, isHead ? 0 : 22, 16, 6, 4);
+                            int mWood = _cat.RegisterMinecraftMat("oak_planks", "oak_planks", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                            // Mattress oriented by bs.Facing (head points in bs.Facing direction!)
+                            Vec3 bedDir = (bs.Facing == "east") ? new Vec3(1, 0, 0) : (bs.Facing == "west" ? new Vec3(-1, 0, 0) : (bs.Facing == "south" ? new Vec3(0, -1, 0) : new Vec3(0, 1, 0)));
+                            float mz0 = z0 + 3*px, mz1 = z0 + 9*px;
+                            EmitQuadOriented(mTop, new Vec3(x0, y0, mz1), new Vec3(x1, y0, mz1), new Vec3(x1, y1, mz1), new Vec3(x0, y1, mz1), new Vec3(0, 0, 1), bedDir);
+                            EmitQuad(mWood, new Vec3(x0, y1, mz0), new Vec3(x1, y1, mz0), new Vec3(x1, y0, mz0), new Vec3(x0, y0, mz0), new Vec3(0, 0, -1));
+                            bool alongX = (bs.Facing == "east" || bs.Facing == "west");
+                            EmitQuadExactUV(alongX ? mEnd : mSide, new Vec3(x1, y0, mz0), new Vec3(x1, y1, mz0), new Vec3(x1, y1, mz1), new Vec3(x1, y0, mz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
+                            EmitQuadExactUV(alongX ? mEnd : mSide, new Vec3(x0, y1, mz0), new Vec3(x0, y0, mz0), new Vec3(x0, y0, mz1), new Vec3(x0, y1, mz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                            EmitQuadExactUV(alongX ? mSide : mEnd, new Vec3(x1, y1, mz0), new Vec3(x0, y1, mz0), new Vec3(x0, y1, mz1), new Vec3(x1, y1, mz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                            EmitQuadExactUV(alongX ? mSide : mEnd, new Vec3(x0, y0, mz0), new Vec3(x1, y0, mz0), new Vec3(x1, y0, mz1), new Vec3(x0, y0, mz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
+                            // Two wooden corner legs at the outer end of this bed half
+                            float lw = 3*px;
+                            if ((bs.Facing == "north" && isHead) || (bs.Facing == "south" && !isHead)) { EmitBox(mWood, new Vec3(x0, y1 - lw, z0), new Vec3(x0 + lw, y1, mz0)); EmitBox(mWood, new Vec3(x1 - lw, y1 - lw, z0), new Vec3(x1, y1, mz0)); }
+                            else if ((bs.Facing == "south" && isHead) || (bs.Facing == "north" && !isHead)) { EmitBox(mWood, new Vec3(x0, y0, z0), new Vec3(x0 + lw, y0 + lw, mz0)); EmitBox(mWood, new Vec3(x1 - lw, y0, z0), new Vec3(x1, y0 + lw, mz0)); }
+                            else if ((bs.Facing == "east" && isHead) || (bs.Facing == "west" && !isHead)) { EmitBox(mWood, new Vec3(x1 - lw, y0, z0), new Vec3(x1, y0 + lw, mz0)); EmitBox(mWood, new Vec3(x1 - lw, y1 - lw, z0), new Vec3(x1, y1, mz0)); }
+                            else { EmitBox(mWood, new Vec3(x0, y0, z0), new Vec3(x0 + lw, y0 + lw, mz0)); EmitBox(mWood, new Vec3(x0, y1 - lw, z0), new Vec3(x0 + lw, y1, mz0)); }
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, mz1), MatIdx = MaterialCatalog.CMAT_CLOTH });
                             continue;
                         }
                         if (n == "minecraft:repeater" || n == "minecraft:comparator" || n == "minecraft:daylight_detector")
@@ -775,12 +887,12 @@ namespace Mc2Iw4x.Geometry
                             float br = isEnd ? 2*px : 2*px, rr = px;
                             float bu0 = 2f/16f, bv0 = 2f/16f, bu1 = 6f/16f, bv1 = 6f/16f;
                             float ru0 = 0, rv0 = 0, ru1 = 2f/16f, rv1 = 15f/16f;
-                            if (bs.Facing == "east") { EmitBoxExactUV(m, new Vec3(x0, ym - br, zm - br), new Vec3(x0 + 2*px, ym + br, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(x0 + 2*px, ym, zm), new Vec3(1, 0, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); }
-                            else if (bs.Facing == "west") { EmitBoxExactUV(m, new Vec3(x1 - 2*px, ym - br, zm - br), new Vec3(x1, ym + br, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(x1 - 2*px, ym, zm), new Vec3(-1, 0, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); }
-                            else if (bs.Facing == "north") { EmitBoxExactUV(m, new Vec3(xm - br, y0, zm - br), new Vec3(xm + br, y0 + 2*px, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(xm, y0 + 2*px, zm), new Vec3(0, 1, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); }
-                            else if (bs.Facing == "south") { EmitBoxExactUV(m, new Vec3(xm - br, y1 - 2*px, zm - br), new Vec3(xm + br, y1, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(xm, y1 - 2*px, zm), new Vec3(0, -1, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); }
-                            else if (bs.Facing == "down") { EmitBoxExactUV(m, new Vec3(xm - br, ym - br, z1 - 2*px), new Vec3(xm + br, ym + br, z1), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitBoxExactUV(m, new Vec3(xm - rr, ym - rr, z0), new Vec3(xm + rr, ym + rr, z1 - 2*px), ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); }
-                            else { EmitBoxExactUV(m, new Vec3(xm - br, ym - br, z0), new Vec3(xm + br, ym + br, z0 + 2*px), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitBoxExactUV(m, new Vec3(xm - rr, ym - rr, z0 + 2*px), new Vec3(xm + rr, ym + rr, z1), ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); }
+                            if (bs.Facing == "east") { EmitBoxExactUV(m, new Vec3(x0, ym - br, zm - br), new Vec3(x0 + 2*px, ym + br, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(x0 + 2*px, ym, zm), new Vec3(1, 0, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - br, zm - br), Max = new Vec3(x1, ym + br, zm + br), MatIdx = cm }); }
+                            else if (bs.Facing == "west") { EmitBoxExactUV(m, new Vec3(x1 - 2*px, ym - br, zm - br), new Vec3(x1, ym + br, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(x1 - 2*px, ym, zm), new Vec3(-1, 0, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - br, zm - br), Max = new Vec3(x1, ym + br, zm + br), MatIdx = cm }); }
+                            else if (bs.Facing == "north") { EmitBoxExactUV(m, new Vec3(xm - br, y0, zm - br), new Vec3(xm + br, y0 + 2*px, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(xm, y0 + 2*px, zm), new Vec3(0, 1, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - br, y0, zm - br), Max = new Vec3(xm + br, y1, zm + br), MatIdx = cm }); }
+                            else if (bs.Facing == "south") { EmitBoxExactUV(m, new Vec3(xm - br, y1 - 2*px, zm - br), new Vec3(xm + br, y1, zm + br), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitOrientedStickUV(m, new Vec3(xm, y1 - 2*px, zm), new Vec3(0, -1, 0), 14*px, rr, rr, ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - br, y0, zm - br), Max = new Vec3(xm + br, y1, zm + br), MatIdx = cm }); }
+                            else if (bs.Facing == "down") { EmitBoxExactUV(m, new Vec3(xm - br, ym - br, z1 - 2*px), new Vec3(xm + br, ym + br, z1), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitBoxExactUV(m, new Vec3(xm - rr, ym - rr, z0), new Vec3(xm + rr, ym + rr, z1 - 2*px), ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - br, ym - br, z0), Max = new Vec3(xm + br, ym + br, z1), MatIdx = cm }); }
+                            else { EmitBoxExactUV(m, new Vec3(xm - br, ym - br, z0), new Vec3(xm + br, ym + br, z0 + 2*px), bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1, bu0, bv0, bu1, bv1); EmitBoxExactUV(m, new Vec3(xm - rr, ym - rr, z0 + 2*px), new Vec3(xm + rr, ym + rr, z1), ru0, rv0, ru1, rv1, ru0, rv0, ru1, rv0 + 2f/16f, ru0, rv0, ru1, rv0 + 2f/16f); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - br, ym - br, z0), Max = new Vec3(xm + br, ym + br, z1), MatIdx = cm }); }
                             continue;
                         }
 
@@ -806,6 +918,7 @@ namespace Mc2Iw4x.Geometry
                             {
                                 int mPot = _cat.GetFaceMat(bs, 0, false);
                                 EmitBoxExactUV(mPot, new Vec3(xm - 3*px, ym - 3*px, z0), new Vec3(xm + 3*px, ym + 3*px, z0 + 6*px), 5f/16f, 10f/16f, 11f/16f, 1, 5f/16f, 5f/16f, 11f/16f, 11f/16f, 5f/16f, 5f/16f, 11f/16f, 11f/16f);
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 3*px, ym - 3*px, z0), Max = new Vec3(xm + 3*px, ym + 3*px, z0 + 6*px), MatIdx = MaterialCatalog.CMAT_ROCK });
                                 if (n.StartsWith("minecraft:potted_"))
                                 {
                                     int mPlant = _cat.GetFaceMat(bs, 5, false);
@@ -830,8 +943,27 @@ namespace Mc2Iw4x.Geometry
                                 EmitQuadExactUV(mFan, new Vec3(x0, y0, z0 + 6*px), new Vec3(x1, y0, z0 + 6*px), new Vec3(x1, y1, z0 + 1*px), new Vec3(x0, y1, z0 + 1*px), 0, 0, 1, 0, 1, 1, 0, 1, new Vec3(0, 0, 1));
                                 continue;
                             }
+                            if (n == "minecraft:amethyst_cluster" || n.EndsWith("_amethyst_bud"))
+                            {
+                                int mC = _cat.GetFaceMat(bs, 0, false);
+                                float ch = (n == "minecraft:amethyst_cluster") ? 14*px : (n.Contains("large") ? 11*px : (n.Contains("medium") ? 8*px : 6*px));
+                                float cr = (n == "minecraft:amethyst_cluster") ? 5*px : (n.Contains("large") ? 4.5f*px : (n.Contains("medium") ? 4*px : 3.5f*px));
+                                string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                                Vec3 baseC, growDir, uA, vA;
+                                if (fc == "down")       { baseC = new Vec3(xm, ym, z1); growDir = new Vec3(0, 0, -1); uA = new Vec3(1, 0, 0); vA = new Vec3(0, 1, 0); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - cr, ym - cr, z1 - ch), Max = new Vec3(xm + cr, ym + cr, z1), MatIdx = MaterialCatalog.CMAT_GLASS }); }
+                                else if (fc == "east")  { baseC = new Vec3(x0, ym, zm); growDir = new Vec3(1, 0, 0);  uA = new Vec3(0, 1, 0); vA = new Vec3(0, 0, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - cr, zm - cr), Max = new Vec3(x0 + ch, ym + cr, zm + cr), MatIdx = MaterialCatalog.CMAT_GLASS }); }
+                                else if (fc == "west")  { baseC = new Vec3(x1, ym, zm); growDir = new Vec3(-1, 0, 0); uA = new Vec3(0, 1, 0); vA = new Vec3(0, 0, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(x1 - ch, ym - cr, zm - cr), Max = new Vec3(x1, ym + cr, zm + cr), MatIdx = MaterialCatalog.CMAT_GLASS }); }
+                                else if (fc == "north") { baseC = new Vec3(xm, y0, zm); growDir = new Vec3(0, 1, 0);  uA = new Vec3(1, 0, 0); vA = new Vec3(0, 0, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - cr, y0, zm - cr), Max = new Vec3(xm + cr, y0 + ch, zm + cr), MatIdx = MaterialCatalog.CMAT_GLASS }); }
+                                else if (fc == "south") { baseC = new Vec3(xm, y1, zm); growDir = new Vec3(0, -1, 0); uA = new Vec3(1, 0, 0); vA = new Vec3(0, 0, 1); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - cr, y1 - ch, zm - cr), Max = new Vec3(xm + cr, y1, zm + cr), MatIdx = MaterialCatalog.CMAT_GLASS }); }
+                                else                    { baseC = new Vec3(xm, ym, z0); growDir = new Vec3(0, 0, 1);  uA = new Vec3(1, 0, 0); vA = new Vec3(0, 1, 0); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - cr, ym - cr, z0), Max = new Vec3(xm + cr, ym + cr, z0 + ch), MatIdx = MaterialCatalog.CMAT_GLASS }); }
+                                Vec3 tip = growDir * _s;
+                                Vec3 d1 = (uA + vA) * (6.5f * px), d2 = (uA - vA) * (6.5f * px);
+                                EmitQuadExactUV(mC, baseC - d1, baseC + d1, baseC + d1 + tip, baseC - d1 + tip, 0, 1, 1, 1, 1, 0, 0, 0, (uA - vA).Normalized());
+                                EmitQuadExactUV(mC, baseC - d2, baseC + d2, baseC + d2 + tip, baseC - d2 + tip, 0, 1, 1, 1, 1, 0, 0, 0, (uA + vA).Normalized());
+                                continue;
+                            }
                             int m = _cat.GetFaceMat(bs, 0, false);
-                            float pad = (n == "minecraft:pointed_dripstone") ? 1.5f*px : (n == "minecraft:amethyst_cluster" ? 2*px : 0);
+                            float pad = (n == "minecraft:pointed_dripstone") ? 1.5f*px : 0;
                             EmitCross(m, x0 + pad, y0 + pad, z0, x1 - pad, y1 - pad, z1);
                             if (n == "minecraft:pointed_dripstone")
                             {
@@ -872,7 +1004,14 @@ namespace Mc2Iw4x.Geometry
                             else if (n == "minecraft:sea_pickle")
                             {
                                 int m = _cat.GetFaceMat(bs, 0, false);
-                                EmitBox(m, new Vec3(xm - 2*px, ym - 2*px, z0), new Vec3(xm + 2*px, ym + 2*px, z0 + 6*px));
+                                int cnt = Math.Max(1, Math.Min(4, bs.Amount));
+                                float[,] sp = { {0, 0, 6}, {-3*px, 2*px, 5}, {3*px, -2*px, 7}, {2*px, 3*px, 4} };
+                                bool alive = bs.Waterlogged;
+                                float su0 = alive ? 0f : 0f, sv0 = alive ? 5f/16f : 1f/16f, su1 = 4f/16f, sv1 = alive ? 11f/16f : 7f/16f;
+                                float tu0 = alive ? 4f/16f : 4f/16f, tv0 = alive ? 5f/16f : 1f/16f, tu1 = 8f/16f, tv1 = alive ? 9f/16f : 5f/16f;
+                                for (int pi = 0; pi < cnt; pi++)
+                                    EmitBoxExactUV(m, new Vec3(xm + sp[pi,0] - 2*px, ym + sp[pi,1] - 2*px, z0), new Vec3(xm + sp[pi,0] + 2*px, ym + sp[pi,1] + 2*px, z0 + sp[pi,2]*px),
+                                        su0, sv0, su1, sv1, tu0, tv0, tu1, tv1, 8f/16f, 1f/16f, 12f/16f, 5f/16f);
                             }
                             else if (n.EndsWith("_button"))
                             {
@@ -908,6 +1047,51 @@ namespace Mc2Iw4x.Geometry
                             {
                                 int m = _cat.GetFaceMat(bs, 0, false);
                                 EmitBox(m, new Vec3(x0 + px, y0 + px, z0), new Vec3(x1 - px, y1 - px, z0 + px));
+                            }
+                            else if (n.Contains("_skull") || n.Contains("_head"))
+                            {
+                                string mobKey = n.Contains("wither_skeleton") ? "mob_wither_skeleton_sheet"
+                                    : (n.Contains("skeleton") ? "mob_skeleton_sheet"
+                                    : (n.Contains("zombie") ? "mob_zombie_sheet"
+                                    : (n.Contains("creeper") ? "mob_creeper_sheet"
+                                    : (n.Contains("piglin") ? "mob_piglin_sheet" : "mob_steve_sheet"))));
+                                string tag = mobKey.Replace("mob_", "").Replace("_sheet", "");
+                                bool isPig = (tag == "piglin");
+                                int mFront = _cat.RegisterSubRectMat("hd_" + tag + "_f", mobKey, isPig ? 10 : 8, 8, isPig ? 10 : 8, 8, 17);
+                                int mBack  = _cat.RegisterSubRectMat("hd_" + tag + "_b", mobKey, isPig ? 28 : 24, 8, isPig ? 10 : 8, 8, 17);
+                                int mRight = _cat.RegisterSubRectMat("hd_" + tag + "_r", mobKey, 0, 8, 8, 8, 17);
+                                int mLeft  = _cat.RegisterSubRectMat("hd_" + tag + "_l", mobKey, isPig ? 20 : 16, 8, 8, 8, 17);
+                                int mTop   = _cat.RegisterSubRectMat("hd_" + tag + "_t", mobKey, isPig ? 10 : 8, 0, isPig ? 10 : 8, 8, 17);
+                                int mBot   = _cat.RegisterSubRectMat("hd_" + tag + "_d", mobKey, isPig ? 20 : 16, 0, isPig ? 10 : 8, 8, 17);
+
+                                bool isWall = n.Contains("_wall_");
+                                float hr = 4*px, hz0 = isWall ? (z0 + 4*px) : z0, hz1 = hz0 + 8*px;
+                                Vec3 hc = new Vec3(xm, ym, 0);
+                                float ang;
+                                if (isWall)
+                                {
+                                    if (bs.Facing == "east")       { hc = new Vec3(x0 + hr, ym, 0); ang =  (float)Math.PI * 0.5f; }
+                                    else if (bs.Facing == "west")  { hc = new Vec3(x1 - hr, ym, 0); ang = -(float)Math.PI * 0.5f; }
+                                    else if (bs.Facing == "north") { hc = new Vec3(xm, y0 + hr, 0); ang =  (float)Math.PI; }
+                                    else                           { hc = new Vec3(xm, y1 - hr, 0); ang =  0f; }
+                                }
+                                else
+                                {
+                                    ang = (bs.Rotation * (float)Math.PI) / 8.0f;
+                                }
+                                // Front points along fwd, right is rgt (right-handed: Cross(rgt, fwd) = +Z? Wait: let's verify!)
+                                Vec3 fwd = new Vec3((float)Math.Sin(ang), -(float)Math.Cos(ang), 0).Normalized();
+                                Vec3 rgt = new Vec3((float)Math.Cos(ang),  (float)Math.Sin(ang), 0).Normalized();
+                                Vec3 c00 = hc - rgt*hr + fwd*hr, c10 = hc + rgt*hr + fwd*hr, c11 = hc + rgt*hr - fwd*hr, c01 = hc - rgt*hr - fwd*hr;
+                                Vec3 zB = new Vec3(0, 0, hz0), zT = new Vec3(0, 0, hz1);
+                                // Outward check: Cross(b-a, d-a) = outward normal!
+                                EmitQuadExactUV(mFront, c00 + zB, c10 + zB, c10 + zT, c00 + zT, 0, 1, 1, 1, 1, 0, 0, 0, fwd);
+                                EmitQuadExactUV(mBack,  c11 + zB, c01 + zB, c01 + zT, c11 + zT, 0, 1, 1, 1, 1, 0, 0, 0, fwd * -1f);
+                                EmitQuadExactUV(mLeft,  c10 + zB, c11 + zB, c11 + zT, c10 + zT, 0, 1, 1, 1, 1, 0, 0, 0, rgt);
+                                EmitQuadExactUV(mRight, c01 + zB, c00 + zB, c00 + zT, c01 + zT, 0, 1, 1, 1, 1, 0, 0, 0, rgt * -1f);
+                                EmitQuadExactUV(mTop,   c00 + zT, c10 + zT, c11 + zT, c01 + zT, 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mBot,   c01 + zB, c11 + zB, c10 + zB, c00 + zB, 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                                _extraColBoxes.Add(new ColBox { Min = new Vec3(hc.X - hr, hc.Y - hr, hz0), Max = new Vec3(hc.X + hr, hc.Y + hr, hz1), MatIdx = MaterialCatalog.CMAT_ROCK });
                             }
                             else
                             {
@@ -1109,11 +1293,20 @@ namespace Mc2Iw4x.Geometry
                         else if (n == "minecraft:anvil" || n == "minecraft:chipped_anvil" || n == "minecraft:damaged_anvil")
                         {
                             int mTop = _cat.GetFaceMat(bs, 0, false), mSide = _cat.GetFaceMat(bs, 2, false);
-                            bool alongX = (bs.Facing == "east" || bs.Facing == "west");
+                            bool alongX = (bs.Facing == "north" || bs.Facing == "south");
                             EmitBox(mSide, new Vec3(x0 + 2*px, y0 + 2*px, z0), new Vec3(x1 - 2*px, y1 - 2*px, z0 + 4*px));
-                            EmitBox(mSide, new Vec3(x0 + 4*px, y0 + 4*px, z0 + 4*px), new Vec3(x1 - 4*px, y1 - 4*px, z0 + 10*px));
-                            if (alongX) EmitBox6(mTop, mSide, mSide, mSide, mSide, mSide, new Vec3(x0, y0 + 3*px, z0 + 10*px), new Vec3(x1, y1 - 3*px, z1));
-                            else EmitBox6(mTop, mSide, mSide, mSide, mSide, mSide, new Vec3(x0 + 3*px, y0, z0 + 10*px), new Vec3(x1 - 3*px, y1, z1));
+                            EmitBox(mSide, new Vec3(x0 + 3*px, y0 + 4*px, z0 + 4*px), new Vec3(x1 - 3*px, y1 - 4*px, z0 + 5*px));
+                            EmitBox(mSide, new Vec3(x0 + 4*px, y0 + 4*px, z0 + 5*px), new Vec3(x1 - 4*px, y1 - 4*px, z0 + 10*px));
+                            if (alongX)
+                            {
+                                EmitBox6(-1, mSide, mSide, mSide, mSide, mSide, new Vec3(x0, y0 + 3*px, z0 + 10*px), new Vec3(x1, y1 - 3*px, z1));
+                                EmitQuadExactUV(mTop, new Vec3(x0, y0 + 3*px, z1), new Vec3(x1, y0 + 3*px, z1), new Vec3(x1, y1 - 3*px, z1), new Vec3(x0, y1 - 3*px, z1), 3f/16f, 0, 3f/16f, 1, 13f/16f, 1, 13f/16f, 0, new Vec3(0, 0, 1));
+                            }
+                            else
+                            {
+                                EmitBox6(-1, mSide, mSide, mSide, mSide, mSide, new Vec3(x0 + 3*px, y0, z0 + 10*px), new Vec3(x1 - 3*px, y1, z1));
+                                EmitQuadExactUV(mTop, new Vec3(x0 + 3*px, y0, z1), new Vec3(x1 - 3*px, y0, z1), new Vec3(x1 - 3*px, y1, z1), new Vec3(x0 + 3*px, y1, z1), 3f/16f, 1, 13f/16f, 1, 13f/16f, 0, 3f/16f, 0, new Vec3(0, 0, 1));
+                            }
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + 2*px, y0 + 2*px, z0), Max = new Vec3(x1 - 2*px, y1 - 2*px, z1), MatIdx = MaterialCatalog.CMAT_METAL });
                         }
                         else if (n == "minecraft:hopper")
@@ -1164,27 +1357,63 @@ namespace Mc2Iw4x.Geometry
                         }
                         else if (n == "minecraft:grindstone")
                         {
-                            int mStone = _cat.GetFaceMat(bs, 2, false);
-                            int mWood = _cat.RegisterMinecraftMat("dark_oak_planks", "dark_oak_planks", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                            int mRound = _cat.GetFaceMat(bs, 0, false), mPivot = _cat.GetFaceMat(bs, 1, false), mSide = _cat.GetFaceMat(bs, 2, false);
+                            int mLeg = _cat.RegisterMinecraftMat("stone", "stone", false, false, false, 17, 255, 255, 255, false, 0, null, false);
                             bool alongX = (bs.Facing == "east" || bs.Facing == "west");
+                            float wz0 = (bs.Face == "ceiling") ? z0 : (bs.Face == "wall" ? z0 + 2*px : z0 + 4*px);
+                            float wz1 = wz0 + 12*px;
                             if (alongX)
                             {
-                                EmitBox(mStone, new Vec3(x0 + 2*px, y0 + 4*px, z0 + 4*px), new Vec3(x1 - 2*px, y1 - 4*px, z1));
-                                EmitBox(mWood, new Vec3(xm - 2*px, y0 + 2*px, z0), new Vec3(xm + 2*px, y0 + 4*px, z0 + 10*px));
-                                EmitBox(mWood, new Vec3(xm - 2*px, y1 - 4*px, z0), new Vec3(xm + 2*px, y1 - 2*px, z0 + 10*px));
+                                float wx0 = (bs.Face == "wall" && bs.Facing == "east") ? (x0 + 4*px) : (bs.Face == "wall" && bs.Facing == "west" ? x0 : x0 + 2*px);
+                                float wx1 = wx0 + 12*px;
+                                // Circular stone wheel sides (+Y/-Y = grindstone_side 0..12/16), rim (+X/-X/+Z/-Z = grindstone_round 0..8/16 x 0..12/16)
+                                EmitQuadExactUV(mSide, new Vec3(wx0, y0 + 4*px, wz0), new Vec3(wx1, y0 + 4*px, wz0), new Vec3(wx1, y0 + 4*px, wz1), new Vec3(wx0, y0 + 4*px, wz1), 0, 12f/16f, 12f/16f, 12f/16f, 12f/16f, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(mSide, new Vec3(wx1, y1 - 4*px, wz0), new Vec3(wx0, y1 - 4*px, wz0), new Vec3(wx0, y1 - 4*px, wz1), new Vec3(wx1, y1 - 4*px, wz1), 0, 12f/16f, 12f/16f, 12f/16f, 12f/16f, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(mRound, new Vec3(wx1, y0 + 4*px, wz0), new Vec3(wx1, y1 - 4*px, wz0), new Vec3(wx1, y1 - 4*px, wz1), new Vec3(wx1, y0 + 4*px, wz1), 0, 12f/16f, 8f/16f, 12f/16f, 8f/16f, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(mRound, new Vec3(wx0, y1 - 4*px, wz0), new Vec3(wx0, y0 + 4*px, wz0), new Vec3(wx0, y0 + 4*px, wz1), new Vec3(wx0, y1 - 4*px, wz1), 0, 12f/16f, 8f/16f, 12f/16f, 8f/16f, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(mRound, new Vec3(wx0, y0 + 4*px, wz1), new Vec3(wx1, y0 + 4*px, wz1), new Vec3(wx1, y1 - 4*px, wz1), new Vec3(wx0, y1 - 4*px, wz1), 0, 12f/16f, 0, 0, 8f/16f, 0, 8f/16f, 12f/16f, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mRound, new Vec3(wx0, y1 - 4*px, wz0), new Vec3(wx1, y1 - 4*px, wz0), new Vec3(wx1, y0 + 4*px, wz0), new Vec3(wx0, y0 + 4*px, wz0), 0, 12f/16f, 0, 0, 8f/16f, 0, 8f/16f, 12f/16f, new Vec3(0, 0, -1));
+                                // Wooden pivot arms + stone legs
+                                EmitBoxExactUV(mPivot, new Vec3(xm - 2*px, y0 + 2*px, wz0 + 3*px), new Vec3(xm + 2*px, y0 + 4*px, wz0 + 9*px), 0, 0, 4f/16f, 6f/16f, 0, 0, 4f/16f, 2f/16f, 0, 0, 4f/16f, 2f/16f);
+                                EmitBoxExactUV(mPivot, new Vec3(xm - 2*px, y1 - 4*px, wz0 + 3*px), new Vec3(xm + 2*px, y1 - 2*px, wz0 + 9*px), 0, 0, 4f/16f, 6f/16f, 0, 0, 4f/16f, 2f/16f, 0, 0, 4f/16f, 2f/16f);
+                                if (bs.Face == "ceiling") { EmitBox(mLeg, new Vec3(xm - 2*px, y0 + 2*px, z1 - 6*px), new Vec3(xm + 2*px, y0 + 4*px, z1)); EmitBox(mLeg, new Vec3(xm - 2*px, y1 - 4*px, z1 - 6*px), new Vec3(xm + 2*px, y1 - 2*px, z1)); }
+                                else if (bs.Face == "wall") { float lx0 = (bs.Facing == "east") ? x0 : (x1 - 6*px); EmitBox(mLeg, new Vec3(lx0, y0 + 2*px, zm - 2*px), new Vec3(lx0 + 6*px, y0 + 4*px, zm + 2*px)); EmitBox(mLeg, new Vec3(lx0, y1 - 4*px, zm - 2*px), new Vec3(lx0 + 6*px, y1 - 2*px, zm + 2*px)); }
+                                else { EmitBox(mLeg, new Vec3(xm - 2*px, y0 + 2*px, z0), new Vec3(xm + 2*px, y0 + 4*px, z0 + 6*px)); EmitBox(mLeg, new Vec3(xm - 2*px, y1 - 4*px, z0), new Vec3(xm + 2*px, y1 - 2*px, z0 + 6*px)); }
                             }
                             else
                             {
-                                EmitBox(mStone, new Vec3(x0 + 4*px, y0 + 2*px, z0 + 4*px), new Vec3(x1 - 4*px, y1 - 2*px, z1));
-                                EmitBox(mWood, new Vec3(x0 + 2*px, ym - 2*px, z0), new Vec3(x0 + 4*px, ym + 2*px, z0 + 10*px));
-                                EmitBox(mWood, new Vec3(x1 - 4*px, ym - 2*px, z0), new Vec3(x1 - 2*px, ym + 2*px, z0 + 10*px));
+                                float wy0 = (bs.Face == "wall" && bs.Facing == "north") ? (y0 + 4*px) : (bs.Face == "wall" && bs.Facing == "south" ? y0 : y0 + 2*px);
+                                float wy1 = wy0 + 12*px;
+                                EmitQuadExactUV(mSide, new Vec3(x1 - 4*px, wy0, wz0), new Vec3(x1 - 4*px, wy1, wz0), new Vec3(x1 - 4*px, wy1, wz1), new Vec3(x1 - 4*px, wy0, wz1), 0, 12f/16f, 12f/16f, 12f/16f, 12f/16f, 0, 0, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(mSide, new Vec3(x0 + 4*px, wy1, wz0), new Vec3(x0 + 4*px, wy0, wz0), new Vec3(x0 + 4*px, wy0, wz1), new Vec3(x0 + 4*px, wy1, wz1), 0, 12f/16f, 12f/16f, 12f/16f, 12f/16f, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(mRound, new Vec3(x0 + 4*px, wy0, wz0), new Vec3(x1 - 4*px, wy0, wz0), new Vec3(x1 - 4*px, wy0, wz1), new Vec3(x0 + 4*px, wy0, wz1), 0, 12f/16f, 8f/16f, 12f/16f, 8f/16f, 0, 0, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(mRound, new Vec3(x1 - 4*px, wy1, wz0), new Vec3(x0 + 4*px, wy1, wz0), new Vec3(x0 + 4*px, wy1, wz1), new Vec3(x1 - 4*px, wy1, wz1), 0, 12f/16f, 8f/16f, 12f/16f, 8f/16f, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(mRound, new Vec3(x0 + 4*px, wy0, wz1), new Vec3(x1 - 4*px, wy0, wz1), new Vec3(x1 - 4*px, wy1, wz1), new Vec3(x0 + 4*px, wy1, wz1), 0, 12f/16f, 8f/16f, 12f/16f, 8f/16f, 0, 0, 0, new Vec3(0, 0, 1));
+                                EmitQuadExactUV(mRound, new Vec3(x0 + 4*px, wy1, wz0), new Vec3(x1 - 4*px, wy1, wz0), new Vec3(x1 - 4*px, wy0, wz0), new Vec3(x0 + 4*px, wy0, wz0), 0, 12f/16f, 8f/16f, 12f/16f, 8f/16f, 0, 0, 0, new Vec3(0, 0, -1));
+                                EmitBoxExactUV(mPivot, new Vec3(x0 + 2*px, ym - 2*px, wz0 + 3*px), new Vec3(x0 + 4*px, ym + 2*px, wz0 + 9*px), 0, 0, 4f/16f, 6f/16f, 0, 0, 2f/16f, 4f/16f, 0, 0, 2f/16f, 4f/16f);
+                                EmitBoxExactUV(mPivot, new Vec3(x1 - 4*px, ym - 2*px, wz0 + 3*px), new Vec3(x1 - 2*px, ym + 2*px, wz0 + 9*px), 0, 0, 4f/16f, 6f/16f, 0, 0, 2f/16f, 4f/16f, 0, 0, 2f/16f, 4f/16f);
+                                if (bs.Face == "ceiling") { EmitBox(mLeg, new Vec3(x0 + 2*px, ym - 2*px, z1 - 6*px), new Vec3(x0 + 4*px, ym + 2*px, z1)); EmitBox(mLeg, new Vec3(x1 - 4*px, ym - 2*px, z1 - 6*px), new Vec3(x1 - 2*px, ym + 2*px, z1)); }
+                                else if (bs.Face == "wall") { float ly0 = (bs.Facing == "north") ? y0 : (y1 - 6*px); EmitBox(mLeg, new Vec3(x0 + 2*px, ly0, zm - 2*px), new Vec3(x0 + 4*px, ly0 + 6*px, zm + 2*px)); EmitBox(mLeg, new Vec3(x1 - 4*px, ly0, zm - 2*px), new Vec3(x1 - 2*px, ly0 + 6*px, zm + 2*px)); }
+                                else { EmitBox(mLeg, new Vec3(x0 + 2*px, ym - 2*px, z0), new Vec3(x0 + 4*px, ym + 2*px, z0 + 6*px)); EmitBox(mLeg, new Vec3(x1 - 4*px, ym - 2*px, z0), new Vec3(x1 - 2*px, ym + 2*px, z0 + 6*px)); }
                             }
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0 + 2*px, y0 + 2*px, z0), Max = new Vec3(x1 - 2*px, y1 - 2*px, z1), MatIdx = MaterialCatalog.CMAT_ROCK });
                         }
-                        else if (n == "minecraft:enchanting_table" || n == "minecraft:end_portal_frame" ||
+                        else if (n == "minecraft:enchanting_table")
+                        {
+                            float zTop = z0 + 12*px, sv0 = 4f / 16f;
+                            int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitQuadExactUV(mt, new Vec3(x0, y0, zTop), new Vec3(x1, y0, zTop), new Vec3(x1, y1, zTop), new Vec3(x0, y1, zTop), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                            EmitQuadExactUV(mb, new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, -1));
+                            EmitQuadExactUV(ms, new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, zTop), new Vec3(x1, y0, zTop), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(1, 0, 0));
+                            EmitQuadExactUV(ms, new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, zTop), new Vec3(x0, y1, zTop), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(-1, 0, 0));
+                            EmitQuadExactUV(ms, new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, zTop), new Vec3(x0, y0, zTop), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(0, -1, 0));
+                            EmitQuadExactUV(ms, new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, zTop), new Vec3(x1, y1, zTop), 0, 1, 1, 1, 1, sv0, 0, sv0, new Vec3(0, 1, 0));
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, zTop), MatIdx = MaterialCatalog.CMAT_ROCK });
+                        }
+                        else if (n == "minecraft:end_portal_frame" ||
                                  n == "minecraft:sculk_sensor" || n == "minecraft:calibrated_sculk_sensor" || n == "minecraft:sculk_shrieker")
                         {
-                            float h = (n == "minecraft:enchanting_table") ? 12*px : (n == "minecraft:end_portal_frame" ? 13*px : 8*px);
+                            float h = (n == "minecraft:end_portal_frame" ? 13*px : 8*px);
                             int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
                             EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + h));
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z0 + h), MatIdx = cm });
@@ -1222,12 +1451,80 @@ namespace Mc2Iw4x.Geometry
                         }
                         else if (n == "minecraft:bell")
                         {
-                            int mBell = _cat.GetFaceMat(bs, 2, false);
+                            int mTop = _cat.GetFaceMat(bs, 0, false), mBot = _cat.GetFaceMat(bs, 1, false), mSide = _cat.GetFaceMat(bs, 2, false);
                             int mBar = _cat.RegisterMinecraftMat("dark_oak_planks", "dark_oak_planks", false, false, false, 21, 255, 255, 255, false, 0, null, false);
-                            EmitBox(mBar, new Vec3(x0, ym - px, z0 + 13*px), new Vec3(x1, ym + px, z0 + 15*px));
-                            EmitBox(mBell, new Vec3(xm - 3*px, ym - 3*px, z0 + 6*px), new Vec3(xm + 3*px, ym + 3*px, z0 + 13*px));
-                            EmitBox(mBell, new Vec3(xm - 4*px, ym - 4*px, z0 + 4*px), new Vec3(xm + 4*px, ym + 4*px, z0 + 6*px));
-                            _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 4*px, ym - 4*px, z0 + 4*px), Max = new Vec3(xm + 4*px, ym + 4*px, z0 + 15*px), MatIdx = MaterialCatalog.CMAT_METAL });
+                            int mPost = _cat.RegisterMinecraftMat("stone", "stone", false, false, false, 17, 255, 255, 255, false, 0, null, false);
+                            bool alongY = (bs.Facing == "east" || bs.Facing == "west");
+                            string att = string.IsNullOrEmpty(bs.Attachment) ? "floor" : bs.Attachment;
+                            // Gold bell body using exact UV sub-rects: bell_side (0..8/16 x 0..9/16), bell_top/bottom (0..8/16 x 0..8/16)!
+                            float bz0 = z0 + 4*px, bz1 = z0 + 13*px;
+                            EmitBoxExactUV(mSide, new Vec3(xm - 3*px, ym - 3*px, bz0 + 2*px), new Vec3(xm + 3*px, ym + 3*px, bz1), 1f/16f, 0, 7f/16f, 7f/16f, 1f/16f, 1f/16f, 7f/16f, 7f/16f, 1f/16f, 1f/16f, 7f/16f, 7f/16f);
+                            EmitQuadExactUV(mTop, new Vec3(xm - 3*px, ym - 3*px, bz1 + 0.05f), new Vec3(xm + 3*px, ym - 3*px, bz1 + 0.05f), new Vec3(xm + 3*px, ym + 3*px, bz1 + 0.05f), new Vec3(xm - 3*px, ym + 3*px, bz1 + 0.05f), 0, 8f/16f, 8f/16f, 8f/16f, 8f/16f, 0, 0, 0, new Vec3(0, 0, 1));
+                            EmitBoxExactUV(mSide, new Vec3(xm - 4*px, ym - 4*px, bz0), new Vec3(xm + 4*px, ym + 4*px, bz0 + 2*px), 0, 7f/16f, 8f/16f, 9f/16f, 0, 0, 8f/16f, 8f/16f, 0, 0, 8f/16f, 8f/16f);
+                            EmitQuadExactUV(mBot, new Vec3(xm - 4*px, ym + 4*px, bz0 - 0.05f), new Vec3(xm + 4*px, ym + 4*px, bz0 - 0.05f), new Vec3(xm + 4*px, ym - 4*px, bz0 - 0.05f), new Vec3(xm - 4*px, ym - 4*px, bz0 - 0.05f), 0, 8f/16f, 8f/16f, 8f/16f, 8f/16f, 0, 0, 0, new Vec3(0, 0, -1));
+                            // Support bar & posts matching attachment
+                            if (att == "ceiling")
+                                EmitBox(mPost, new Vec3(xm - px, ym - px, bz1), new Vec3(xm + px, ym + px, z1));
+                            else if (alongY)
+                            {
+                                EmitBox(mBar, new Vec3(xm - px, y0, z0 + 13*px), new Vec3(xm + px, y1, z0 + 15*px));
+                                if (att == "floor") { EmitBox(mPost, new Vec3(xm - 2*px, y0, z0), new Vec3(xm + 2*px, y0 + 2*px, z1)); EmitBox(mPost, new Vec3(xm - 2*px, y1 - 2*px, z0), new Vec3(xm + 2*px, y1, z1)); }
+                            }
+                            else
+                            {
+                                EmitBox(mBar, new Vec3(x0, ym - px, z0 + 13*px), new Vec3(x1, ym + px, z0 + 15*px));
+                                if (att == "floor") { EmitBox(mPost, new Vec3(x0, ym - 2*px, z0), new Vec3(x0 + 2*px, ym + 2*px, z1)); EmitBox(mPost, new Vec3(x1 - 2*px, ym - 2*px, z0), new Vec3(x1, ym + 2*px, z1)); }
+                            }
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 4*px, ym - 4*px, z0 + 4*px), Max = new Vec3(xm + 4*px, ym + 4*px, z1), MatIdx = MaterialCatalog.CMAT_METAL });
+                        }
+                        else if (n == "minecraft:composter")
+                        {
+                            int mTop = _cat.GetFaceMat(bs, 0, false), mBot = _cat.GetFaceMat(bs, 1, false), mSide = _cat.GetFaceMat(bs, 2, false);
+                            float w = 2*px;
+                            // 3D hollow wooden composter: bottom + 4 walls + inner compost fill when level > 0
+                            EmitBox6(mBot, mBot, mSide, mSide, mSide, mSide, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + w));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x0, y0, z0 + w), new Vec3(x0 + w, y1, z1));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x1 - w, y0, z0 + w), new Vec3(x1, y1, z1));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x0 + w, y0, z0 + w), new Vec3(x1 - w, y0 + w, z1));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x0 + w, y1 - w, z0 + w), new Vec3(x1 - w, y1, z1));
+                            if (bs.Level > 0)
+                            {
+                                int mFill = _cat.GetFaceMat(bs, 5, false);
+                                float fz = z0 + (2 + Math.Min(8, bs.Level) * 1.6f) * px;
+                                EmitQuadExactUV(mFill, new Vec3(x0 + w, y0 + w, fz), new Vec3(x1 - w, y0 + w, fz), new Vec3(x1 - w, y1 - w, fz), new Vec3(x0 + w, y1 - w, fz), 2f/16f, 14f/16f, 14f/16f, 14f/16f, 14f/16f, 2f/16f, 2f/16f, 2f/16f, new Vec3(0, 0, 1));
+                            }
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = MaterialCatalog.CMAT_WOOD });
+                        }
+                        else if (n.EndsWith("cauldron"))
+                        {
+                            int mTop = _cat.GetFaceMat(bs, 0, false), mBot = _cat.GetFaceMat(bs, 1, false), mSide = _cat.GetFaceMat(bs, 2, false), mIn = _cat.GetFaceMat(bs, 4, false);
+                            float w = 2*px;
+                            // 3D hollow iron cauldron basin (legs + floor + 4 walls + water/lava/powder_snow fill!)
+                            EmitBox6(mIn, mBot, mSide, mSide, mSide, mSide, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + 4*px));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x0, y0, z0 + 4*px), new Vec3(x0 + w, y1, z1));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x1 - w, y0, z0 + 4*px), new Vec3(x1, y1, z1));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x0 + w, y0, z0 + 4*px), new Vec3(x1 - w, y0 + w, z1));
+                            EmitBox6(mTop, mBot, mSide, mSide, mSide, mSide, new Vec3(x0 + w, y1 - w, z0 + 4*px), new Vec3(x1 - w, y1, z1));
+                            if (n != "minecraft:cauldron")
+                            {
+                                int mFluid = _cat.GetFaceMat(bs, 5, false);
+                                float flZ = (n == "minecraft:lava_cauldron") ? (z0 + 15*px) : (z0 + (6 + Math.Max(1, Math.Min(3, bs.Level)) * 3) * px);
+                                EmitQuadExactUV(mFluid, new Vec3(x0 + w, y0 + w, flZ), new Vec3(x1 - w, y0 + w, flZ), new Vec3(x1 - w, y1 - w, flZ), new Vec3(x0 + w, y1 - w, flZ), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 0, 1));
+                            }
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = MaterialCatalog.CMAT_METAL });
+                        }
+                        else if (n == "minecraft:piston_head")
+                        {
+                            int mFace = _cat.GetFaceMat(bs, 0, false), mWood = _cat.GetFaceMat(bs, 2, false);
+                            float pth = 4*px, r = 2*px;
+                            string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                            if (fc == "up")         { EmitBox6(mFace, mWood, mWood, mWood, mWood, mWood, new Vec3(x0, y0, z1 - pth), new Vec3(x1, y1, z1)); EmitBox(mWood, new Vec3(xm - r, ym - r, z0), new Vec3(xm + r, ym + r, z1 - pth)); }
+                            else if (fc == "down")  { EmitBox6(mWood, mFace, mWood, mWood, mWood, mWood, new Vec3(x0, y0, z0), new Vec3(x1, y1, z0 + pth)); EmitBox(mWood, new Vec3(xm - r, ym - r, z0 + pth), new Vec3(xm + r, ym + r, z1)); }
+                            else if (fc == "east")  { EmitBox6(mWood, mWood, mFace, mWood, mWood, mWood, new Vec3(x1 - pth, y0, z0), new Vec3(x1, y1, z1)); EmitBox(mWood, new Vec3(x0, ym - r, zm - r), new Vec3(x1 - pth, ym + r, zm + r)); }
+                            else if (fc == "west")  { EmitBox6(mWood, mWood, mWood, mFace, mWood, mWood, new Vec3(x0, y0, z0), new Vec3(x0 + pth, y1, z1)); EmitBox(mWood, new Vec3(x0 + pth, ym - r, zm - r), new Vec3(x1, ym + r, zm + r)); }
+                            else if (fc == "north") { EmitBox6(mWood, mWood, mWood, mWood, mWood, mFace, new Vec3(x0, y1 - pth, z0), new Vec3(x1, y1, z1)); EmitBox(mWood, new Vec3(xm - r, y0, zm - r), new Vec3(xm + r, y1 - pth, zm + r)); }
+                            else                    { EmitBox6(mWood, mWood, mWood, mWood, mFace, mWood, new Vec3(x0, y0, z0), new Vec3(x1, y0 + pth, z1)); EmitBox(mWood, new Vec3(xm - r, y0 + pth, zm - r), new Vec3(xm + r, y1, zm + r)); }
+                            _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0), Max = new Vec3(x1, y1, z1), MatIdx = MaterialCatalog.CMAT_WOOD });
                         }
                         else if (n == "minecraft:decorated_pot")
                         {
@@ -1360,6 +1657,43 @@ namespace Mc2Iw4x.Geometry
                 }
             }
 
+            // 2c. Waterlogged block fluid overlay (renders authentic water inside waterlogged stairs, slabs, fences, chains, sea pickles, etc.!)
+            {
+                _curEmissive = false;
+                var waterState = new BlockState { Name = "minecraft:water", Level = 0 };
+                int mWater = -1;
+                Func<int, int, int, bool> hasWaterAt = (wx2, wy2, wz2) =>
+                {
+                    if (wx2 < 0 || wx2 >= WX || wy2 < 0 || wy2 >= WY || wz2 < 0 || wz2 >= WZ) return false;
+                    var wb = world[wx2, wy2, wz2];
+                    return wb.Name == "minecraft:water" || wb.Waterlogged;
+                };
+                int dxE = _cfg.MirrorX ? -1 : 1;
+                for (int x = 0; x < WX; x++)
+                    for (int y = 0; y < WY; y++)
+                        for (int z = 0; z < WZ; z++)
+                        {
+                            var bs = world[x, y, z];
+                            if (!bs.Waterlogged || bs.Name == "minecraft:water") continue;
+                            if (mWater < 0) mWater = _cat.GetFaceMat(waterState, 0, false);
+                            float x0 = Math.Min(MxToWx(x), MxToWx(x + 1)), x1 = Math.Max(MxToWx(x), MxToWx(x + 1));
+                            float y0 = MzToWy(z + 1), y1 = MzToWy(z);
+                            float z0 = MyToWz(y);
+                            bool waterAbove = hasWaterAt(x, y + 1, z);
+                            float wh = waterAbove ? _s : (_s * (8.0f / 9.0f));
+                            if (!waterAbove)
+                                EmitQuad(mWater, new Vec3(x0, y0, z0 + wh), new Vec3(x1, y0, z0 + wh), new Vec3(x1, y1, z0 + wh), new Vec3(x0, y1, z0 + wh), new Vec3(0, 0, 1));
+                            if (x + dxE >= 0 && x + dxE < WX && !hasWaterAt(x + dxE, y, z) && !IsBlockOpaqueAt(world, WX, WY, WZ, x + dxE, y, z))
+                                EmitQuad(mWater, new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z0 + wh), new Vec3(x1, y0, z0 + wh), new Vec3(1, 0, 0));
+                            if (x - dxE >= 0 && x - dxE < WX && !hasWaterAt(x - dxE, y, z) && !IsBlockOpaqueAt(world, WX, WY, WZ, x - dxE, y, z))
+                                EmitQuad(mWater, new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z0 + wh), new Vec3(x0, y1, z0 + wh), new Vec3(-1, 0, 0));
+                            if (z - 1 >= 0 && !hasWaterAt(x, y, z - 1) && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z - 1))
+                                EmitQuad(mWater, new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z0 + wh), new Vec3(x1, y1, z0 + wh), new Vec3(0, 1, 0));
+                            if (z + 1 < WZ && !hasWaterAt(x, y, z + 1) && !IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
+                                EmitQuad(mWater, new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z0 + wh), new Vec3(x0, y0, z0 + wh), new Vec3(0, -1, 0));
+                        }
+            }
+
             // 3. Skybox enclosure
             _curEmissive = false;
             res.BxMin = Math.Min(MxToWx(0), MxToWx(WX));
@@ -1471,6 +1805,52 @@ namespace Mc2Iw4x.Geometry
                             {
                                 Min = new Vec3(lx0, MzToWy(z + d), MyToWz(y)),
                                 Max = new Vec3(lx1, MzToWy(z), MyToWz(y + h)),
+                                MatIdx = 0
+                            });
+                        }
+            }
+
+            // 4c. Greedy-merged water swimming/buoyancy AABBs (includes minecraft:water AND waterlogged blocks!)
+            var waterGrid = new bool[WX, WY, WZ];
+            bool anyWater = false;
+            for (int x = 0; x < WX; x++)
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                        if (world[x, y, z].Name == "minecraft:water" || world[x, y, z].Waterlogged) { waterGrid[x, y, z] = true; anyWater = true; }
+            if (anyWater)
+            {
+                var wVis = new bool[WX, WY, WZ];
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                        for (int x = 0; x < WX; x++)
+                        {
+                            if (!waterGrid[x, y, z] || wVis[x, y, z]) continue;
+                            int w = 1; while (x + w < WX && waterGrid[x + w, y, z] && !wVis[x + w, y, z]) w++;
+                            int d = 1;
+                            while (z + d < WZ)
+                            {
+                                bool ok = true;
+                                for (int ix = 0; ix < w; ix++) if (!waterGrid[x + ix, y, z + d] || wVis[x + ix, y, z + d]) { ok = false; break; }
+                                if (!ok) break; d++;
+                            }
+                            int h = 1;
+                            while (y + h < WY)
+                            {
+                                bool ok = true;
+                                for (int iz = 0; iz < d && ok; iz++)
+                                    for (int ix = 0; ix < w; ix++)
+                                        if (!waterGrid[x + ix, y + h, z + iz] || wVis[x + ix, y + h, z + iz]) { ok = false; break; }
+                                if (!ok) break; h++;
+                            }
+                            for (int iy = 0; iy < h; iy++)
+                                for (int iz = 0; iz < d; iz++)
+                                    for (int ix = 0; ix < w; ix++)
+                                        wVis[x + ix, y + iy, z + iz] = true;
+                            float wx0 = Math.Min(MxToWx(x), MxToWx(x + w)), wx1 = Math.Max(MxToWx(x), MxToWx(x + w));
+                            res.WaterBoxes.Add(new ColBox
+                            {
+                                Min = new Vec3(wx0, MzToWy(z + d), MyToWz(y)),
+                                Max = new Vec3(wx1, MzToWy(z), MyToWz(y + h)),
                                 MatIdx = 0
                             });
                         }

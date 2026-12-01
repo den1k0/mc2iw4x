@@ -257,7 +257,7 @@ namespace Mc2Iw4x.Iw4x
             // 7. Write GSC scripts, Vision, Zone CSVs, and Arena
             WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -752,6 +752,7 @@ namespace Mc2Iw4x.Iw4x
 
             string ambientLine = !string.IsNullOrWhiteSpace(cfg.AmbientSound) ? $"    ambientPlay(\"{cfg.AmbientSound}\");\n" : "";
             string lavaThreadLine = (mesh.LavaBoxes.Count > 0) ? "    thread lavaDamageMonitor();\n" : "";
+            string waterThreadLine = (mesh.WaterBoxes.Count > 0) ? "    thread waterSwimMonitor();\n" : "";
             var lavaFunc = new StringBuilder();
             if (mesh.LavaBoxes.Count > 0)
             {
@@ -790,6 +791,50 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
             }
+            if (mesh.WaterBoxes.Count > 0)
+            {
+                lavaFunc.AppendLine("\nwaterSwimMonitor()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    boxes = [];");
+                for (int i = 0; i < mesh.WaterBoxes.Count; i++)
+                {
+                    var b = mesh.WaterBoxes[i];
+                    lavaFunc.AppendLine(string.Format(Inv,
+                        "    boxes[{0}] = spawnStruct(); boxes[{0}].mn = ({1:F1}, {2:F1}, {3:F1}); boxes[{0}].mx = ({4:F1}, {5:F1}, {6:F1});",
+                        i, b.Min.X - 2f, b.Min.Y - 2f, b.Min.Z - 18f, b.Max.X + 2f, b.Max.Y + 2f, b.Max.Z - 5f));
+                }
+                lavaFunc.AppendLine("    for ( ;; )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        wait 0.05;");
+                lavaFunc.AppendLine("        if ( !isDefined( level.players ) ) continue;");
+                lavaFunc.AppendLine("        foreach ( p in level.players )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( !isDefined( p ) || !isAlive( p ) ) continue;");
+                lavaFunc.AppendLine("            if ( isDefined( p.sessionstate ) && p.sessionstate != \"playing\" ) continue;");
+                lavaFunc.AppendLine("            o = p.origin;");
+                lavaFunc.AppendLine("            for ( i = 0; i < boxes.size; i++ )");
+                lavaFunc.AppendLine("            {");
+                lavaFunc.AppendLine("                b = boxes[i];");
+                lavaFunc.AppendLine("                if ( o[0] >= b.mn[0] && o[0] <= b.mx[0] && o[1] >= b.mn[1] && o[1] <= b.mx[1] && o[2] >= b.mn[2] && o[2] <= b.mx[2] )");
+                lavaFunc.AppendLine("                {");
+                lavaFunc.AppendLine("                    v = p getVelocity();");
+                lavaFunc.AppendLine("                    uz = v[2];");
+                lavaFunc.AppendLine("                    if ( o[2] < b.mx[2] - 8.0 )");
+                lavaFunc.AppendLine("                    {");
+                lavaFunc.AppendLine("                        if ( uz < 195.0 ) uz = 195.0;");
+                lavaFunc.AppendLine("                    }");
+                lavaFunc.AppendLine("                    else");
+                lavaFunc.AppendLine("                    {");
+                lavaFunc.AppendLine("                        if ( uz < 115.0 ) uz = 115.0;");
+                lavaFunc.AppendLine("                    }");
+                lavaFunc.AppendLine("                    p setVelocity( (v[0] * 0.92, v[1] * 0.92, uz) );");
+                lavaFunc.AppendLine("                    break;");
+                lavaFunc.AppendLine("                }");
+                lavaFunc.AppendLine("            }");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("}");
+            }
 
             int compassRange = (int)Math.Max(1800, Math.Max(vol.WX, vol.WZ) * cfg.BlockScale * 1.05f);
             string mapGsc = $@"main()
@@ -801,7 +846,7 @@ namespace Mc2Iw4x.Iw4x
     maps\mp\_load::main();
 
     maps\mp\_compass::setupMiniMap(""compass_map_{mapName}"");
-{ambientLine}{lavaThreadLine}
+{ambientLine}{lavaThreadLine}{waterThreadLine}
     game[""attackers""] = ""axis"";
     game[""defenders""] = ""allies"";
 

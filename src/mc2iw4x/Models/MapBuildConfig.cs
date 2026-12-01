@@ -149,7 +149,7 @@ namespace Mc2Iw4x.Models
                     break;
                 case "Overcast Fog":
                     SkyImage = "sky_sp_cliffhanger_ft";
-                    AmbientSound = "ambient_mp_rural";
+                    AmbientSound = "ambient_boneyard_ext0";
                     EnableSnowFx = false;
                     EnableRainFx = false;
                     EnableFog = true;
