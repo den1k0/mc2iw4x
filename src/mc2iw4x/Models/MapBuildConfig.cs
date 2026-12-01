@@ -70,6 +70,24 @@ namespace Mc2Iw4x.Models
         public bool UseTeamZones { get; set; } = true;
         public string Gametypes { get; set; } = "dm war dom sd sab ctf koth";
 
+        public static readonly (string Label, string Allies, string Axis)[] FactionPresets = {
+            ("Arctic TF141 vs Snow OpFor",          "socom_141_arctic",   "opforce_snow"),
+            ("Desert TF141 vs Africa OpFor",        "socom_141_desert",   "opforce_africa"),
+            ("Forest TF141 vs Woodland OpFor",      "socom_141_forest",   "opforce_woodland"),
+            ("US Army Rangers vs OpFor Composite",  "us_army",            "opforce_composite"),
+            ("US Army Rangers vs OpFor Airborne",   "us_army",            "opforce_airborne"),
+            ("US Army Rangers vs Urban OpFor",      "us_army",            "opforce_urban"),
+            ("US Army Rangers vs Militia",          "us_army",            "militia"),
+            ("Navy SEALs vs Arctic Spetsnaz",       "seals_udt",          "opforce_arctic"),
+            ("Navy SEALs vs Airborne OpFor",        "seals_udt",          "opforce_air"),
+            ("Delta Force vs PMC Africa",           "delta_multicam",     "pmc_africa"),
+            ("GIGN Paris vs OpFor Henchmen",        "gign_paris",         "opforce_henchmen"),
+            ("SAS Urban vs Urban OpFor",            "sas_urban",          "opforce_urban"),
+            ("CoD4 SAS Urban vs Spetsnaz Urban",    "iw3_sas_urban",      "iw3_spetsnaz_urban"),
+            ("CoD4 SAS Woodland vs Spetsnaz Wood",  "iw3_sas_woodland",   "iw3_spetsnaz_woodland"),
+            ("CoD4 USMC Desert vs OpFor Desert",    "iw3_usmc_desert",    "iw3_opfor_desert")
+        };
+
         // Build options
         public bool CompileWithZoneBuilder { get; set; } = true;
         public bool CleanTempFiles { get; set; } = true;

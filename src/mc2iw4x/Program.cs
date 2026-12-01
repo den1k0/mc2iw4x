@@ -81,6 +81,12 @@ namespace Mc2Iw4x
                     case "--sky":
                         cfg.ApplySkyPreset(next());
                         break;
+                    case "--allies":
+                        cfg.AlliesChar = next();
+                        break;
+                    case "--axis":
+                        cfg.AxisChar = next();
+                        break;
                     case "--mcfunction":
                         mcFunctionPath = next();
                         break;

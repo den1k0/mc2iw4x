@@ -31,7 +31,7 @@ namespace Mc2Iw4x.Iw4x
                 throw new DirectoryNotFoundException($"Template zone dump not found: {dumpDir}");
 
             if (Directory.Exists(modSrc)) Directory.Delete(modSrc, true);
-            foreach (var d in new[] { "clipmap","comworld","fx/snow","fx/weather","fx/misc","fxworld","gameworld","gfxworld","images","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","vision","techsets","techniques","vs","ps","decl" })
+            foreach (var d in new[] { "clipmap","comworld","fx/snow","fx/weather","fx/misc","fxworld","gameworld","gfxworld","images","loaded_sound","mapents","materials/wc","maps/mp","maps/createfx","maps/createart","sounds","vision","techsets","techniques","vs","ps","decl" })
                 Directory.CreateDirectory(Path.Combine(modSrc, d));
             Directory.CreateDirectory(zoneSource);
             Directory.CreateDirectory(userMapDir);
@@ -200,10 +200,24 @@ namespace Mc2Iw4x.Iw4x
                     }
                     else
                     {
-                        json = json.Replace("\"dstBlendRgb\": 6,\r\n            \"gammaWrite\": false,\r\n            \"polygonOffset\": 0,\r\n            \"polymodeLine\": false,\r\n            \"srcBlendRgb\": 2,",
-                                            "\"dstBlendRgb\": 6,\r\n            \"gammaWrite\": false,\r\n            \"polygonOffset\": 0,\r\n            \"polymodeLine\": false,\r\n            \"srcBlendRgb\": 5,");
-                        json = json.Replace("\"dstBlendRgb\": 6,\n            \"gammaWrite\": false,\n            \"polygonOffset\": 0,\n            \"polymodeLine\": false,\n            \"srcBlendRgb\": 2,",
-                                            "\"dstBlendRgb\": 6,\n            \"gammaWrite\": false,\n            \"polygonOffset\": 0,\n            \"polymodeLine\": false,\n            \"srcBlendRgb\": 5,");
+                        // Match native MW2 com_glass_clear: b0c0s0 pixel shader premultiplies rgb*a so keep srcBlendRgb=2 (ONE)
+                        // with dstBlendRgb=6 (INVSRCALPHA), gammaWrite=true for true sRGB blending, and clean alpha pass!
+                        json = json.Replace("\"gammaWrite\": false", "\"gammaWrite\": true");
+                        int sIdx1 = json.IndexOf("\"srcBlendRgb\": 2,");
+                        if (sIdx1 > 0)
+                        {
+                            // In stateBitsTable[1], switch blendOpAlpha=1, srcBlendAlpha=8, dstBlendAlpha=2 -> 0, 2, 1 (native MW2 glass)
+                            int bStart = json.LastIndexOf('{', sIdx1);
+                            int bEnd = json.IndexOf('}', sIdx1);
+                            if (bStart > 0 && bEnd > bStart)
+                            {
+                                string blk = json.Substring(bStart, bEnd - bStart)
+                                    .Replace("\"blendOpAlpha\": 1", "\"blendOpAlpha\": 0")
+                                    .Replace("\"dstBlendAlpha\": 2", "\"dstBlendAlpha\": 1")
+                                    .Replace("\"srcBlendAlpha\": 8", "\"srcBlendAlpha\": 2");
+                                json = json.Substring(0, bStart) + blk + json.Substring(bEnd);
+                            }
+                        }
                     }
                 }
                 else
@@ -254,10 +268,11 @@ namespace Mc2Iw4x.Iw4x
             // 6. Write ClipMap JSON & GfxWorld binary
             WriteClipMapAndGfxWorld(mapName, bspPath, cat, mesher, mesh, modSrc, isIndoor);
 
-            // 7. Write GSC scripts, Vision, Zone CSVs, and Arena
-            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir);
+            // 7. Write 3D block sounds, GSC scripts, Vision, Zone CSVs, and Arena
+            var customSounds = WriteBlockSounds(cfg, mesh, modSrc);
+            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -412,10 +427,10 @@ namespace Mc2Iw4x.Iw4x
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_multiple\"\n\"targetname\" \"sd_bomb_pickup_trig\"\n\"script_gameobjectname\" \"sd\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*1\"\n}}", bPickX, bPickY, bPickZ + 36));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"sd_bomb\"\n\"script_gameobjectname\" \"sd\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", bPickX, bPickY, bPickZ + 4));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone\"\n\"script_gameobjectname\" \"bombzone\"\n\"script_label\" \"_a\"\n\"script_bombmode_original\" \"1\"\n\"target\" \"bombzone_a_vis\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*2\"\n}}", sAX, sAY, sAZ + 48));
-            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"bombzone_a_vis\"\n\"target\" \"bombzone_a_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", sAX, sAY, sAZ + 54));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"bombzone_a_vis\"\n\"target\" \"bombzone_a_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"origin\" \"{0} {1} {2}\"\n}}", sAX, sAY, sAZ + 54));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone_a_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*3\"\n}}", sAX, sAY, sAZ + 48));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone\"\n\"script_gameobjectname\" \"bombzone\"\n\"script_label\" \"_b\"\n\"script_bombmode_original\" \"1\"\n\"target\" \"bombzone_b_vis\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*4\"\n}}", sBX, sBY, sBZ + 48));
-            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_model\"\n\"targetname\" \"bombzone_b_vis\"\n\"target\" \"bombzone_b_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"{0} {1} {2}\"\n\"angles\" \"0 0 0\"\n}}", sBX, sBY, sBZ + 54));
+            ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"script_origin\"\n\"targetname\" \"bombzone_b_vis\"\n\"target\" \"bombzone_b_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"origin\" \"{0} {1} {2}\"\n}}", sBX, sBY, sBZ + 54));
             ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_use_touch\"\n\"targetname\" \"bombzone_b_defuse\"\n\"script_gameobjectname\" \"bombzone\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*5\"\n}}", sBX, sBY, sBZ + 48));
             ents.AppendLine("{\n\"classname\" \"script_brushmodel\"\n\"targetname\" \"mc_carepackage_col\"\n\"origin\" \"0 0 -1000\"\n\"model\" \"*6\"\n}");
             ents.AppendLine("{\n\"classname\" \"script_model\"\n\"targetname\" \"care_package\"\n\"target\" \"mc_carepackage_col\"\n\"model\" \"prop_suitcase_bomb\"\n\"origin\" \"0 0 -1000\"\n}");
@@ -654,8 +669,9 @@ namespace Mc2Iw4x.Iw4x
                 setF32(0x15C + 0 * 4, 1.0f / 4096.0f); setF32(0x15C + 5 * 4, 1.0f / 4096.0f); setF32(0x15C + 10 * 4, 1.0f / 2048.0f);
                 setF32(0x15C + 12 * 4, 0.5f); setF32(0x15C + 13 * 4, 0.5f); setF32(0x15C + 14 * 4, 0.1f); setF32(0x15C + 15 * 4, 1.0f);
                 setU32(0x19C, 1); setU32(0x1A0, 1); setU32(0x1A4, 1); setU32(0x1B0, 1); setU32(0x1C0, 1); setU32(0x1C4, 1);
+                uint opaqueCount = (uint)Math.Max(0, Math.Min((int)surfCount, mesh.OpaqueSurfCount));
                 setU32(0x1C8, 0); setU32(0x1CC, surfCount); setU32(0x1D0, surfCount);
-                setU32(0x1D4, 0); setU32(0x1D8, surfCount); setU32(0x1DC, surfCount); setU32(0x1E0, surfCount);
+                setU32(0x1D4, 0); setU32(0x1D8, opaqueCount); setU32(0x1DC, opaqueCount); setU32(0x1E0, surfCount);
                 setU32(0x1E4, surfCount); setU32(0x1E8, surfCount); setU32(0x1EC, surfCount); setU32(0x1F0, surfCount);
                 setU32(0x1F4, 4); setU32(0x1F8, surfVisWords);
                 setU32(0x1FC, 1); setU32(0x200, 1); setU32(0x204, 1); setU32(0x208, 1); setU32(0x20C, 1); setU32(0x210, 1);
@@ -721,7 +737,129 @@ namespace Mc2Iw4x.Iw4x
             }
         }
 
-        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir)
+        private static List<string> WriteBlockSounds(MapBuildConfig cfg, MeshBuildResult mesh, string modSrc)
+        {
+            var packedAliases = new List<string>();
+            if (mesh.SoundEmitters.Count == 0) return packedAliases;
+
+            var soundDefs = new Dictionary<string, (string WavRel, float Vol, float Pitch, float DistMin, float DistMax)>
+            {
+                ["mc_snd_sawmill"] = ("explosions/dest_generator_dam_lp01.wav", 0.34f, 1.35f, 24f, 260f),
+                ["mc_snd_lamp"]    = ("amb_emitters/emt_powerline_hum3_loop.wav", 0.22f, 1.00f, 18f, 210f),
+                ["mc_snd_fire"]    = ("fire/fire_woodtrash_medium1v2.wav",       0.40f, 1.00f, 24f, 280f),
+                ["mc_snd_lava"]    = ("fire/fire_metal_med1v2.wav",              0.36f, 0.92f, 28f, 300f),
+                ["mc_snd_water"]   = ("amb_emitters/emt_water_river_dist_loop.wav", 0.30f, 1.00f, 28f, 320f),
+                ["mc_snd_drip"]    = ("amb_emitters/emt_water_drippy_verby.wav", 0.28f, 1.00f, 20f, 220f),
+                ["mc_snd_arcane"]  = ("amb_emitters/emt_oilrig_hum_close.wav",   0.22f, 1.25f, 18f, 210f)
+            };
+
+            var neededAliases = new HashSet<string>();
+            foreach (var se in mesh.SoundEmitters)
+                if (soundDefs.ContainsKey(se.Alias)) neededAliases.Add(se.Alias);
+            if (neededAliases.Count == 0) return packedAliases;
+
+            // Extract needed stock WAV files from IW4x main/*.iwd into modSrc/loaded_sound/...
+            var wantedWavs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var al in neededAliases)
+            {
+                string wavRel = soundDefs[al].WavRel;
+                wantedWavs["sound/" + wavRel] = wavRel;
+            }
+            var foundWavs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string mainDir = Path.Combine(cfg.Iw4xDir, "main");
+            if (Directory.Exists(mainDir))
+            {
+                foreach (var iwdFile in Directory.GetFiles(mainDir, "*.iwd"))
+                {
+                    if (foundWavs.Count >= wantedWavs.Count) break;
+                    try
+                    {
+                        using (var zip = ZipFile.OpenRead(iwdFile))
+                        {
+                            foreach (var entry in zip.Entries)
+                            {
+                                string ename = entry.FullName.Replace('\\', '/');
+                                if (!wantedWavs.TryGetValue(ename, out string wavRel)) continue;
+                                if (foundWavs.Contains(wavRel)) continue;
+                                string dst = Path.Combine(modSrc, "loaded_sound", wavRel.Replace('/', Path.DirectorySeparatorChar));
+                                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                                using (var srcS = entry.Open())
+                                using (var dstS = File.Create(dst))
+                                    srcS.CopyTo(dstS);
+                                foundWavs.Add(wavRel);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            foreach (var al in neededAliases)
+            {
+                var def = soundDefs[al];
+                if (!foundWavs.Contains(def.WavRel)) continue;
+                string volStr = def.Vol.ToString("0.####", Inv);
+                string pitStr = def.Pitch.ToString("0.####", Inv);
+                string dMinStr = def.DistMin.ToString("0.0", Inv);
+                string dMaxStr = def.DistMax.ToString("0.0", Inv);
+                string sndJson = $@"{{
+    ""aliasName"": ""{al}"",
+    ""count"": 1,
+    ""head"": [{{
+            ""aliasName"": ""{al}"",
+            ""centerPercentage"": 0.0,
+            ""chainAliasName"": null,
+            ""distMax"": {dMaxStr},
+            ""distMin"": {dMinStr},
+            ""envelopMax"": 0.0,
+            ""envelopMin"": 0.0,
+            ""envelopPercentage"": 0.0,
+            ""flags"": 1701,
+            ""lfePercentage"": 0.0,
+            ""mixerGroup"": null,
+            ""pitchMax"": {pitStr},
+            ""pitchMin"": {pitStr},
+            ""probability"": 1.0,
+            ""secondaryAliasName"": null,
+            ""sequence"": 0,
+            ""slavePercentage"": 0.85,
+            ""speakerMap"": {{
+                ""channelMaps"": [{{
+                        ""entryCount"": 2,
+                        ""speakers"": [{{ ""levels0"": 0.5, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 0 }}, {{ ""levels0"": 0.5, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 1 }}]
+                    }}, {{
+                        ""entryCount"": 6,
+                        ""speakers"": [{{ ""levels0"": 0.5, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 0 }}, {{ ""levels0"": 0.5, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 1 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 2 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 3 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 4 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 1, ""speaker"": 5 }}]
+                    }}, {{
+                        ""entryCount"": 2,
+                        ""speakers"": [{{ ""levels0"": 1.0, ""levels1"": 0.0, ""numLevels"": 2, ""speaker"": 0 }}, {{ ""levels0"": 0.0, ""levels1"": 1.0, ""numLevels"": 2, ""speaker"": 1 }}]
+                    }}, {{
+                        ""entryCount"": 6,
+                        ""speakers"": [{{ ""levels0"": 1.0, ""levels1"": 0.0, ""numLevels"": 2, ""speaker"": 0 }}, {{ ""levels0"": 0.0, ""levels1"": 1.0, ""numLevels"": 2, ""speaker"": 1 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 2, ""speaker"": 2 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 2, ""speaker"": 3 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 2, ""speaker"": 4 }}, {{ ""levels0"": 0.0, ""levels1"": 0.0, ""numLevels"": 2, ""speaker"": 5 }}]
+                    }}],
+                ""isDefault"": true,
+                ""name"": """"
+            }},
+            ""soundFile"": ""{def.WavRel}"",
+            ""startDelay"": 0,
+            ""subtitle"": null,
+            ""type"": 1,
+            ""volMax"": {volStr},
+            ""volMin"": {volStr},
+            ""volumeFalloffCurve"": ""reaction""
+        }}]
+}}
+";
+                File.WriteAllText(Path.Combine(modSrc, "sounds", al + ".json"), sndJson, Encoding.ASCII);
+                packedAliases.Add(al);
+            }
+
+            // Filter out any emitters whose custom WAV couldn't be found
+            mesh.SoundEmitters.RemoveAll(se => soundDefs.ContainsKey(se.Alias) && !packedAliases.Contains(se.Alias));
+            return packedAliases;
+        }
+
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds)
         {
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
@@ -753,6 +891,7 @@ namespace Mc2Iw4x.Iw4x
             string ambientLine = !string.IsNullOrWhiteSpace(cfg.AmbientSound) ? $"    ambientPlay(\"{cfg.AmbientSound}\");\n" : "";
             string lavaThreadLine = (mesh.LavaBoxes.Count > 0) ? "    thread lavaDamageMonitor();\n" : "";
             string waterThreadLine = (mesh.WaterBoxes.Count > 0) ? "    thread waterSwimMonitor();\n" : "";
+            string soundThreadLine = (mesh.SoundEmitters.Count > 0) ? "    thread startBlockSounds();\n" : "";
             var lavaFunc = new StringBuilder();
             if (mesh.LavaBoxes.Count > 0)
             {
@@ -835,6 +974,20 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
             }
+            if (mesh.SoundEmitters.Count > 0)
+            {
+                lavaFunc.AppendLine("\nstartBlockSounds()");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    wait 0.5;");
+                for (int i = 0; i < mesh.SoundEmitters.Count; i++)
+                {
+                    var se = mesh.SoundEmitters[i];
+                    lavaFunc.AppendLine(string.Format(Inv,
+                        "    e = spawn( \"script_origin\", ({0:F1}, {1:F1}, {2:F1}) ); e playLoopSound( \"{3}\" );",
+                        se.Pos.X, se.Pos.Y, se.Pos.Z, se.Alias));
+                }
+                lavaFunc.AppendLine("}");
+            }
 
             int compassRange = (int)Math.Max(1800, Math.Max(vol.WX, vol.WZ) * cfg.BlockScale * 1.05f);
             string mapGsc = $@"main()
@@ -846,7 +999,7 @@ namespace Mc2Iw4x.Iw4x
     maps\mp\_load::main();
 
     maps\mp\_compass::setupMiniMap(""compass_map_{mapName}"");
-{ambientLine}{lavaThreadLine}{waterThreadLine}
+{ambientLine}{lavaThreadLine}{waterThreadLine}{soundThreadLine}
     game[""attackers""] = ""axis"";
     game[""defenders""] = ""allies"";
 
@@ -900,6 +1053,8 @@ namespace Mc2Iw4x.Iw4x
                 csv.AppendLine("fx,weather/rain_mp_underpass");
                 csv.AppendLine("fx,weather/rain_splash");
             }
+            if (customSounds != null)
+                foreach (var sa in customSounds) csv.AppendLine("sound," + sa);
             csv.AppendLine("techset,wc_l_hsm_r0c0s0.3x");
             csv.AppendLine("techset,wc_l_sm_r0c0s0.3x");
             csv.AppendLine("techset,wc_l_hsm_b0c0s0.3x");

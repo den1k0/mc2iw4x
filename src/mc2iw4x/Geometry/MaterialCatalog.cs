@@ -38,7 +38,7 @@ namespace Mc2Iw4x.Geometry
 
         public string SpecMatteName => _prefix + "_spec_matte";
         public string SpecGlossName => _prefix + "_spec_gloss";
-        public string SkyMatName => "wc/" + _prefix + "_sky";
+        public string SkyMatName => "wc/" + _prefix + "_00_sky";
 
         public MaterialCatalog(MinecraftTextureLoader texLoader, MapBuildConfig cfg, Action<string> warn = null)
         {
@@ -230,15 +230,14 @@ namespace Mc2Iw4x.Geometry
             }
             else if (isTransparent && alphaOverride == 0 && (pngName.EndsWith("_stained_glass") || pngName == "tinted_glass"))
             {
-                // Linear-space alpha correction so stained glass (especially black_stained_glass)
-                // darkens bright skyboxes with the same perceptual opacity as Minecraft's sRGB blend
+                // Mild alpha boost so dark stained glass stays richly tinted against bright skyboxes
                 for (int i = 0; i < src.Length; i += 4)
                 {
                     byte a = src[i + 3];
                     if (a > 0 && a < 255)
                     {
                         double a0 = a / 255.0;
-                        src[i + 3] = (byte)Math.Max(1, Math.Min(254, (int)Math.Round(255.0 * (1.0 - Math.Pow(1.0 - a0, 2.2)))));
+                        src[i + 3] = (byte)Math.Max(1, Math.Min(254, (int)Math.Round(255.0 * (1.0 - Math.Pow(1.0 - a0, 1.5)))));
                     }
                 }
             }

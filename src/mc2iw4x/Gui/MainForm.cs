@@ -142,12 +142,7 @@ namespace Mc2Iw4x.Gui
             y = AddLabeledRow(leftScroll, "Skybox:", _cmbSky, y);
 
             _cmbFactions.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbFactions.Items.AddRange(new object[] {
-                "Arctic TF141 vs Snow OpFor",
-                "US Army vs OpFor Composite",
-                "US Army vs OpFor Airborne",
-                "SEALS vs Arctic Spetsnaz"
-            });
+            foreach (var fp in MapBuildConfig.FactionPresets) _cmbFactions.Items.Add(fp.Label);
             StyleControl(_cmbFactions);
             y = AddLabeledRow(leftScroll, "Factions:", _cmbFactions, y);
 
@@ -360,8 +355,10 @@ namespace Mc2Iw4x.Gui
             _cmbBiome.SelectedItem = _cmbBiome.Items.Contains(cfg.BiomePreset) ? cfg.BiomePreset : "Snowy Taiga";
             _cmbWeather.SelectedItem = _cmbWeather.Items.Contains(cfg.WeatherPreset) ? cfg.WeatherPreset : "Snow (Derail)";
             _cmbSky.SelectedItem = _cmbSky.Items.Contains(cfg.SkyPreset) ? cfg.SkyPreset : "Auto (From Weather)";
-            _cmbFactions.SelectedIndex = cfg.AlliesChar == "us_army" ? (cfg.AxisChar == "opforce_airborne" ? 2 : 1)
-                                       : (cfg.AlliesChar == "seals_udt" ? 3 : 0);
+            int fIdx = 0;
+            for (int fi = 0; fi < MapBuildConfig.FactionPresets.Length; fi++)
+                if (MapBuildConfig.FactionPresets[fi].Allies == cfg.AlliesChar && MapBuildConfig.FactionPresets[fi].Axis == cfg.AxisChar) { fIdx = fi; break; }
+            _cmbFactions.SelectedIndex = fIdx;
             _chkCompile.Checked = cfg.CompileWithZoneBuilder;
             _chkClean.Checked = cfg.CleanTempFiles;
             _chkTeamZones.Checked = cfg.UseTeamZones;
@@ -392,13 +389,9 @@ namespace Mc2Iw4x.Gui
             cfg.ApplyWeatherPreset(_cmbWeather.SelectedItem?.ToString() ?? "Snow (Derail)");
             cfg.ApplySkyPreset(_cmbSky.SelectedItem?.ToString() ?? "Auto (From Weather)");
 
-            switch (_cmbFactions.SelectedIndex)
-            {
-                case 1: cfg.AlliesChar = "us_army"; cfg.AxisChar = "opforce_composite"; break;
-                case 2: cfg.AlliesChar = "us_army"; cfg.AxisChar = "opforce_airborne"; break;
-                case 3: cfg.AlliesChar = "seals_udt"; cfg.AxisChar = "opforce_arctic"; break;
-                default: cfg.AlliesChar = "socom_141_arctic"; cfg.AxisChar = "opforce_snow"; break;
-            }
+            int selF = Math.Max(0, Math.Min(MapBuildConfig.FactionPresets.Length - 1, _cmbFactions.SelectedIndex));
+            cfg.AlliesChar = MapBuildConfig.FactionPresets[selF].Allies;
+            cfg.AxisChar = MapBuildConfig.FactionPresets[selF].Axis;
 
             foreach (DataGridViewRow row in _gridPlacements.Rows)
             {
