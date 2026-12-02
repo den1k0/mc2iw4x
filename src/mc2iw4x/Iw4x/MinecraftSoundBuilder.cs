@@ -262,7 +262,7 @@ namespace Mc2Iw4x.Iw4x
                 rmsSum += mix[i] * mix[i];
             }
             float rms = (float)Math.Sqrt(rmsSum / totalSamples);
-            float drive = (rms > 0.001f) ? Math.Min(1.5f / peak, 0.42f / rms) : (0.85f / peak);
+            float drive = (rms > 0.001f) ? Math.Min(2.2f / peak, 0.58f / rms) : (0.95f / peak);
 
             float outPeak = 0.0001f;
             for (int i = 0; i < totalSamples; i++)
@@ -271,7 +271,7 @@ namespace Mc2Iw4x.Iw4x
                 float a = Math.Abs(mix[i]);
                 if (a > outPeak) outPeak = a;
             }
-            float norm = 0.84f / outPeak;
+            float norm = 0.94f / outPeak;
 
             using (var ms = new MemoryStream(44 + totalSamples * 2))
             using (var bw = new BinaryWriter(ms))
@@ -350,7 +350,7 @@ namespace Mc2Iw4x.Iw4x
             ""type"": 1,
             ""volMax"": {volStr},
             ""volMin"": {volStr},
-            ""volumeFalloffCurve"": ""reaction""
+            ""volumeFalloffCurve"": ""default""
         }}]
 }}
 ";
@@ -388,9 +388,9 @@ namespace Mc2Iw4x.Iw4x
 
                 foreach (var cs in sounds)
                 {
-                    float iwVol = Math.Max(0.22f, Math.Min(0.66f, 0.22f + Math.Min(cs.Volume, 2.0f) * 0.22f));
-                    float distMin = 36f;
-                    float distMax = Math.Max(240f, Math.Min(720f, 220f + Math.Min(cs.Volume, 3.5f) * 140f));
+                    float iwVol = Math.Max(0.75f, Math.Min(1.0f, 0.68f + Math.Min(cs.Volume, 2.0f) * 0.25f));
+                    float distMin = 120f;
+                    float distMax = Math.Max(520f, Math.Min(1200f, 480f + Math.Min(cs.Volume, 3.5f) * 200f));
                     string sig = string.Format(Inv, "{0}|{1:F2}|{2:F2}", cs.SoundId, cs.Pitch, iwVol);
 
                     if (!aliasBySig.TryGetValue(sig, out string alias))

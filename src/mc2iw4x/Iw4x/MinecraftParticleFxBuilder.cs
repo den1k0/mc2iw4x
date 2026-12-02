@@ -63,7 +63,7 @@ namespace Mc2Iw4x.Iw4x
         {
             string p = CleanParticleId(rawId);
             if (string.IsNullOrEmpty(p)) return false;
-            if (p == "block_marker" || p == "barrier" || p == "light") return false;
+            if (p == "light") return false;
             return true;
         }
 
@@ -207,7 +207,7 @@ namespace Mc2Iw4x.Iw4x
                     res.Scale = Math.Max(0.35f, Math.Min(2.5f, sc1));
                     idx = 8;
                 }
-                else if ((pType == "block" || pType == "falling_dust" || pType == "dust_pillar") && toks.Count >= 5 && !IsCoordToken(toks[1]))
+                else if ((pType == "block" || pType == "block_marker" || pType == "falling_dust" || pType == "dust_pillar") && toks.Count >= 5 && !IsCoordToken(toks[1]))
                 {
                     string bn = toks[1].Trim().ToLowerInvariant();
                     if (bn.StartsWith("minecraft:")) bn = bn.Substring(10);
@@ -313,7 +313,24 @@ namespace Mc2Iw4x.Iw4x
                     RateMul = 6.5f, MinIntervalMs = 40, MaxIntervalMs = 140
                 };
             }
-            if (p == "dust_pillar" || p == "falling_dust" || p == "block")
+            if (p == "barrier" || ((p == "block_marker" || p == "block") && cp.BlockName == "barrier"))
+            {
+                // Stationary single-spot Minecraft barrier border marker (item/barrier.png, exact 1-block sprite, zero random drift)
+                return new ParticleProfile
+                {
+                    AtlasKey = "barrier", ColBits = 0, RowBits = 0, EntryCount = 1,
+                    AtlasBehavior = 0, AtlasFps = 0,
+                    LifeBase = 1000, LifeAmp = 0,
+                    SizeStart = 18.0f, SizeEnd = 18.0f, SizeAmp = 0.0f,
+                    VxBase = 0f, VxAmp = 0f, VyBase = 0f, VyAmp = 0f, VzBase = 0f, VzAmp = 0f,
+                    VelEndScale = 1.0f, GravityBase = 0f, GravityAmp = 0f,
+                    R1 = 255, G1 = 255, B1 = 255, A1 = 255,
+                    R2 = 255, G2 = 255, B2 = 255, A2 = 255,
+                    ColorJitter = 0, LightingFrac = 0,
+                    RateMul = 1.0f, MinIntervalMs = 1000, MaxIntervalMs = 1000
+                };
+            }
+            if (p == "dust_pillar" || p == "falling_dust" || p == "block" || p == "block_marker")
             {
                 byte br = 225, bg = 224, bb = 218;
                 SampleBlockAvgColor(texLoader, cp.BlockName, ref br, ref bg, ref bb);
@@ -669,6 +686,11 @@ namespace Mc2Iw4x.Iw4x
                 {
                     Key = "splash", Cols = 2, Rows = 2, CellSize = 64,
                     FrameKeys = new[] { "particle_splash_0", "particle_splash_1", "particle_splash_2", "particle_splash_3" }
+                },
+                ["barrier"] = new AtlasSpec
+                {
+                    Key = "barrier", Cols = 1, Rows = 1, CellSize = 128,
+                    FrameKeys = new[] { "item_barrier" }
                 }
             };
         }
@@ -904,19 +926,20 @@ namespace Mc2Iw4x.Iw4x
                 EnsureAtlasBuilt(spec, shortTag, cat.TexLoader, cat, modSrc);
                 string matName = $"mc_pt_{shortTag}_{spec.Key}";
 
-                // Map MC (dx, dy, dz) standard deviation -> IW4x spawnOrigin (X, Y, Z) box
-                float halfX = Math.Min(560f, cp.Dx * 1.65f * cfg.BlockScale);
-                float halfY = Math.Min(560f, cp.Dz * 1.65f * cfg.BlockScale);
-                float halfZ = Math.Min(360f, cp.Dy * 1.65f * cfg.BlockScale);
+                // Map MC (dx, dy, dz) standard deviation -> IW4x spawnOrigin (X, Y, Z) box (stationary markers lock to exact spot!)
+                bool isFixedMarker = (prof.AtlasKey == "barrier");
+                float halfX = isFixedMarker ? 0f : Math.Min(560f, cp.Dx * 1.65f * cfg.BlockScale);
+                float halfY = isFixedMarker ? 0f : Math.Min(560f, cp.Dz * 1.65f * cfg.BlockScale);
+                float halfZ = isFixedMarker ? 0f : Math.Min(360f, cp.Dy * 1.65f * cfg.BlockScale);
 
                 float ratePerSec = Math.Max(2.0f, cp.Count * prof.RateMul);
-                int intervalMs = Math.Max(prof.MinIntervalMs, Math.Min(prof.MaxIntervalMs, (int)Math.Round(1000.0f / ratePerSec)));
+                int intervalMs = isFixedMarker ? prof.MinIntervalMs : Math.Max(prof.MinIntervalMs, Math.Min(prof.MaxIntervalMs, (int)Math.Round(1000.0f / ratePerSec)));
 
                 // Speed boost from command's speed arg (if > 0)
-                float spdBoost = (cp.Speed > 0.001f) ? Math.Min(0.06f, cp.Speed * 0.035f) : 0f;
-                float vxBase = prof.VxBase - spdBoost * 0.5f, vxAmp = prof.VxAmp + spdBoost;
-                float vyBase = prof.VyBase - spdBoost * 0.5f, vyAmp = prof.VyAmp + spdBoost;
-                float vzBase = prof.VzBase, vzAmp = prof.VzAmp + spdBoost * 0.5f;
+                float spdBoost = (!isFixedMarker && cp.Speed > 0.001f) ? Math.Min(0.06f, cp.Speed * 0.035f) : 0f;
+                float vxBase = isFixedMarker ? 0f : (prof.VxBase - spdBoost * 0.5f), vxAmp = isFixedMarker ? 0f : (prof.VxAmp + spdBoost);
+                float vyBase = isFixedMarker ? 0f : (prof.VyBase - spdBoost * 0.5f), vyAmp = isFixedMarker ? 0f : (prof.VyAmp + spdBoost);
+                float vzBase = isFixedMarker ? 0f : prof.VzBase, vzAmp = isFixedMarker ? 0f : (prof.VzAmp + spdBoost * 0.5f);
 
                 string sig = string.Format(Inv, "{0}|{1}|{2:F0}|{3:F0}|{4:F0}|{5}|{6},{7},{8}|{9},{10},{11}|{12:F2}|{13:F3}",
                     cp.ParticleType, spec.Key, halfX, halfY, halfZ, intervalMs,
@@ -948,7 +971,7 @@ namespace Mc2Iw4x.Iw4x
                 float s2 = prof.SizeStart + (prof.SizeEnd - prof.SizeStart) * 0.67f;
                 float s3 = prof.SizeEnd;
 
-                string vis0 = BuildVisSample(prof.R1, prof.G1, prof.B1, prof.A1 * 0.85f, prof.ColorJitter, s0, prof.SizeAmp);
+                string vis0 = BuildVisSample(prof.R1, prof.G1, prof.B1, isFixedMarker ? prof.A1 : (prof.A1 * 0.85f), prof.ColorJitter, s0, prof.SizeAmp);
                 string vis1 = BuildVisSample(
                     prof.R1 + (prof.R2 - prof.R1) * 0.33f,
                     prof.G1 + (prof.G2 - prof.G1) * 0.33f,
@@ -960,6 +983,7 @@ namespace Mc2Iw4x.Iw4x
                     prof.B1 + (prof.B2 - prof.B1) * 0.67f,
                     prof.A1 * 0.82f + prof.A2 * 0.18f, prof.ColorJitter, s2, prof.SizeAmp);
                 string vis3 = BuildVisSample(prof.R2, prof.G2, prof.B2, prof.A2, prof.ColorJitter, s3, prof.SizeAmp);
+                int spawnDelayAmp = isFixedMarker ? 0 : Math.Min(400, intervalMs * 2);
 
                 string fxJson = $@"{{
     ""version"": 3,
@@ -992,7 +1016,7 @@ namespace Mc2Iw4x.Iw4x
             ""spawnFrustumCullRadius"": {F(cullRad)},
             ""spawnDelayMsec"": {{
                 ""base"": 0,
-                ""amplitude"": {Math.Min(400, intervalMs * 2)}
+                ""amplitude"": {spawnDelayAmp}
             }},
             ""lifeSpanMsec"": {{
                 ""base"": {prof.LifeBase},

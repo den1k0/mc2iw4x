@@ -799,11 +799,18 @@ namespace Mc2Iw4x.Geometry
                             }
                             float dx0 = dMin.X, dy0 = dMin.Y, dz0 = dMin.Z, dx1 = dMax.X, dy1 = dMax.Y, dz1 = dMax.Z;
                             float eU = 3f / 16f;
+                            // Exact Minecraft door UV mirroring: u=0 is ALWAYS the hinge edge and u=1 is ALWAYS the handle edge on BOTH sides!
+                            bool rHingeD = (bs.Hinge == "right");
+                            bool hingeXHi = (bs.Facing == "west") || (bs.Facing == "south" && !rHingeD) || (bs.Facing == "north" && rHingeD);
+                            bool hingeYHi = (bs.Facing == "south") || (bs.Facing == "east" && !rHingeD) || (bs.Facing == "west" && rHingeD);
+                            bool hingeLow = alongY ? !hingeYHi : !hingeXHi;
+                            float uLow = hingeLow ? 0f : 1f;
+                            float uHigh = 1f - uLow;
                             if (alongY)
                             {
-                                // Broad faces (+X, -X) get full 0..1 width; thin 3px edges (+Y, -Y, +Z, -Z) get exact 3/16 edge strip!
-                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy1, dz1), new Vec3(dx1, dy0, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
-                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy0, dz0), new Vec3(dx0, dy0, dz1), new Vec3(dx0, dy1, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                                // Broad faces (+X, -X) mirror horizontally so hinge/handle stay aligned on both sides!
+                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy1, dz1), new Vec3(dx1, dy0, dz1), uLow, 1, uHigh, 1, uHigh, 0, uLow, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy0, dz0), new Vec3(dx0, dy0, dz1), new Vec3(dx0, dy1, dz1), uHigh, 1, uLow, 1, uLow, 0, uHigh, 0, new Vec3(-1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy0, dz1), new Vec3(dx0, dy0, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, -1, 0));
                                 EmitQuadExactUV(m, new Vec3(dx1, dy1, dz0), new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy1, dz1), new Vec3(dx1, dy1, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 1, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dz1), new Vec3(dx1, dy0, dz1), new Vec3(dx1, dy1, dz1), new Vec3(dx0, dy1, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, 1));
@@ -811,9 +818,9 @@ namespace Mc2Iw4x.Geometry
                             }
                             else
                             {
-                                // Broad faces (+Y, -Y) get full 0..1 width; thin 3px edges (+X, -X, +Z, -Z) get exact 3/16 edge strip!
-                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy0, dz1), new Vec3(dx0, dy0, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
-                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dz0), new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy1, dz1), new Vec3(dx1, dy1, dz1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                                // Broad faces (-Y, +Y) mirror horizontally so hinge/handle stay aligned on both sides!
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dz0), new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy0, dz1), new Vec3(dx0, dy0, dz1), uLow, 1, uHigh, 1, uHigh, 0, uLow, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dz0), new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy1, dz1), new Vec3(dx1, dy1, dz1), uHigh, 1, uLow, 1, uLow, 0, uHigh, 0, new Vec3(0, 1, 0));
                                 EmitQuadExactUV(m, new Vec3(dx1, dy0, dz0), new Vec3(dx1, dy1, dz0), new Vec3(dx1, dy1, dz1), new Vec3(dx1, dy0, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy1, dz0), new Vec3(dx0, dy0, dz0), new Vec3(dx0, dy0, dz1), new Vec3(dx0, dy1, dz1), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(-1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dz1), new Vec3(dx1, dy0, dz1), new Vec3(dx1, dy1, dz1), new Vec3(dx0, dy1, dz1), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, 1));
@@ -3183,10 +3190,17 @@ namespace Mc2Iw4x.Geometry
                             else if (panelEdge == "south") { dx0 = x0 + eps; dx1 = x1 - eps; dy0 = y1 - th; dy1 = y1 - eps; }
                             else                           { dx0 = x0 + eps; dx1 = x1 - eps; dy0 = y0 + eps; dy1 = y0 + th; }
 
+                            // Align u=0 at the hinge pivot and u=1 at the handle edge on BOTH sides of the door!
+                            bool hingeXHi = (bs.Facing == "west") || (bs.Facing == "south" && !rHinge) || (bs.Facing == "north" && rHinge);
+                            bool hingeYHi = (bs.Facing == "south") || (bs.Facing == "east" && !rHinge) || (bs.Facing == "west" && rHinge);
+                            bool hingeLow = alongY ? !hingeYHi : !hingeXHi;
+                            float uLow = hingeLow ? 0f : 1f;
+                            float uHigh = 1f - uLow;
+
                             if (alongY)
                             {
-                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy1, dzT), new Vec3(dx1, dy0, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
-                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy0, dzB), new Vec3(dx0, dy0, dzT), new Vec3(dx0, dy1, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(-1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy1, dzT), new Vec3(dx1, dy0, dzT), uLow, 1, uHigh, 1, uHigh, 0, uLow, 0, new Vec3(1, 0, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy0, dzB), new Vec3(dx0, dy0, dzT), new Vec3(dx0, dy1, dzT), uHigh, 1, uLow, 1, uLow, 0, uHigh, 0, new Vec3(-1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy0, dzT), new Vec3(dx0, dy0, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, -1, 0));
                                 EmitQuadExactUV(m, new Vec3(dx1, dy1, dzB), new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy1, dzT), new Vec3(dx1, dy1, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 1, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dzT), new Vec3(dx1, dy0, dzT), new Vec3(dx1, dy1, dzT), new Vec3(dx0, dy1, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(0, 0, 1));
@@ -3194,8 +3208,8 @@ namespace Mc2Iw4x.Geometry
                             }
                             else
                             {
-                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy0, dzT), new Vec3(dx0, dy0, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
-                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dzB), new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy1, dzT), new Vec3(dx1, dy1, dzT), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, 1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx0, dy0, dzB), new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy0, dzT), new Vec3(dx0, dy0, dzT), uLow, 1, uHigh, 1, uHigh, 0, uLow, 0, new Vec3(0, -1, 0));
+                                EmitQuadExactUV(m, new Vec3(dx1, dy1, dzB), new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy1, dzT), new Vec3(dx1, dy1, dzT), uHigh, 1, uLow, 1, uLow, 0, uHigh, 0, new Vec3(0, 1, 0));
                                 EmitQuadExactUV(m, new Vec3(dx1, dy0, dzB), new Vec3(dx1, dy1, dzB), new Vec3(dx1, dy1, dzT), new Vec3(dx1, dy0, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy1, dzB), new Vec3(dx0, dy0, dzB), new Vec3(dx0, dy0, dzT), new Vec3(dx0, dy1, dzT), 0, 1, eU, 1, eU, 0, 0, 0, new Vec3(-1, 0, 0));
                                 EmitQuadExactUV(m, new Vec3(dx0, dy0, dzT), new Vec3(dx1, dy0, dzT), new Vec3(dx1, dy1, dzT), new Vec3(dx0, dy1, dzT), 0, eU, 1, eU, 1, 0, 0, 0, new Vec3(0, 0, 1));
