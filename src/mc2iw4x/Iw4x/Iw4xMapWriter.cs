@@ -79,7 +79,17 @@ namespace Mc2Iw4x.Iw4x
             };
 
             // Parse command blocks (/effect give ... levitation, /damage, /particle, /playsound, /say, /setblock)
-            ParseCommandBlocks(vol, mesher, mesh, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles, out var cmdSounds, out var cmdSays, out var cmdSetBlocks);
+            List<CmdLevZone> cmdLevZones; List<CmdDmgZone> cmdDmgZones;
+            List<CmdParticleDef> cmdParticles; List<CmdPlaySoundDef> cmdSounds;
+            List<CmdSayDef> cmdSays; List<CmdSetBlockDef> cmdSetBlocks;
+            if (cfg.EnableCommandBlocks)
+                ParseCommandBlocks(vol, mesher, mesh, out cmdLevZones, out cmdDmgZones, out cmdParticles, out cmdSounds, out cmdSays, out cmdSetBlocks);
+            else
+            {
+                cmdLevZones = new List<CmdLevZone>(); cmdDmgZones = new List<CmdDmgZone>();
+                cmdParticles = new List<CmdParticleDef>(); cmdSounds = new List<CmdPlaySoundDef>();
+                cmdSays = new List<CmdSayDef>(); cmdSetBlocks = new List<CmdSetBlockDef>();
+            }
 
             // 1. Copy GPU-outdoor-culled falling snow/rain FX shaders & effect_blend shaders for custom MC particles
             if (cfg.EnableSnowFx)
@@ -1919,7 +1929,7 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("        btn moveTo( pressedPos, 0.08 );");
                 lavaFunc.AppendLine("        if ( hasSnd ) btn playSound( \"mc_rs_btn_on\" );");
                 lavaFunc.AppendLine("        for ( i = 0; i < fxList.size; i++ )");
-                lavaFunc.AppendLine("            playFX( level._effect[ fxList[i].key ], fxList[i].pos, (0, 0, 1) );");
+                lavaFunc.AppendLine("            playFX( level._effect[ fxList[i].key ], fxList[i].pos, (1, 0, 0), (0, 0, 1) );");
                 lavaFunc.AppendLine("        for ( i = 0; i < sndList.size; i++ )");
                 lavaFunc.AppendLine("            sndList[i].org playSound( sndList[i].alias );");
                 lavaFunc.AppendLine("        for ( i = 0; i < sayList.size; i++ )");
@@ -1979,7 +1989,7 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("                plt moveTo( downPos, 0.06 );");
                 lavaFunc.AppendLine("                if ( hasSnd ) plt playSound( \"mc_rs_btn_on\" );");
                 lavaFunc.AppendLine("                for ( i = 0; i < fxList.size; i++ )");
-                lavaFunc.AppendLine("                    playFX( level._effect[ fxList[i].key ], fxList[i].pos, (0, 0, 1) );");
+                lavaFunc.AppendLine("                    playFX( level._effect[ fxList[i].key ], fxList[i].pos, (1, 0, 0), (0, 0, 1) );");
                 lavaFunc.AppendLine("                for ( i = 0; i < sndList.size; i++ )");
                 lavaFunc.AppendLine("                    sndList[i].org playSound( sndList[i].alias );");
                 lavaFunc.AppendLine("                for ( i = 0; i < sayList.size; i++ )");
@@ -2160,7 +2170,7 @@ namespace Mc2Iw4x.Iw4x
                         csvFxSet.Add(cp.FxPath);
                     }
                     if (!cp.IsOneShot)
-                        fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
+                        fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (1, 0, 0), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
                 }
             }
             string fxGsc;

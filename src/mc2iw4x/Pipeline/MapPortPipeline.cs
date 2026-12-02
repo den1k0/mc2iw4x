@@ -92,7 +92,7 @@ namespace Mc2Iw4x.Pipeline
             // Step 3: Load & assemble NBT structure placements
             log?.Invoke("[3/6] Reading and assembling Minecraft NBT structure(s)...");
             var vol = NbtReader.LoadPlacements(cfg.Placements, log);
-            if (Iw4xMapWriter.HasCommandParticles(vol))
+            if (cfg.EnableCommandBlocks && Iw4xMapWriter.HasCommandParticles(vol))
             {
                 string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");
                 if (!File.Exists(Path.Combine(underpassDump, "techsets", "effect_blend.iw4x.json")))

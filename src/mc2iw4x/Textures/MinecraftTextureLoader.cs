@@ -90,6 +90,8 @@ namespace Mc2Iw4x.Textures
                         key = "mob_creeper_sheet";
                     else if (entry.FullName.Equals("assets/minecraft/textures/entity/piglin/piglin.png", StringComparison.OrdinalIgnoreCase))
                         key = "mob_piglin_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/font/ascii.png", StringComparison.OrdinalIgnoreCase))
+                        key = "font_ascii";
                     else if (entry.FullName.Equals("assets/minecraft/textures/entity/armorstand/armorstand.png", StringComparison.OrdinalIgnoreCase) ||
                              entry.FullName.Equals("assets/minecraft/textures/entity/armorstand/wood.png", StringComparison.OrdinalIgnoreCase))
                         key = "armorstand_sheet";

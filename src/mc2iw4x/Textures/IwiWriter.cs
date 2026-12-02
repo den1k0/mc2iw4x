@@ -7,7 +7,7 @@ namespace Mc2Iw4x.Textures
 {
     public static class IwiWriter
     {
-        public static byte[] BuildIwiRGBA(int w, int h, byte[] rgba, bool isUi)
+        public static byte[] BuildIwiRGBA(int w, int h, byte[] rgba, bool isUi, bool noPicmip = false)
         {
             var mips = new List<byte[]>();
             byte[] cur = rgba;
@@ -76,7 +76,7 @@ namespace Mc2Iw4x.Textures
             {
                 bw.Write(Encoding.ASCII.GetBytes("IWi"));
                 bw.Write((byte)8);
-                bw.Write((uint)(isUi ? 0x00000003u : 0x00000000u));
+                bw.Write((uint)(isUi ? 0x00000003u : (noPicmip ? 0x00000001u : 0x00000000u)));
                 bw.Write((byte)1); // IMG_FORMAT_BITMAP_RGBA
                 bw.Write((byte)0);
                 bw.Write((ushort)w);

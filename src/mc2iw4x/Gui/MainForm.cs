@@ -30,6 +30,8 @@ namespace Mc2Iw4x.Gui
         private readonly CheckBox _chkClean = new CheckBox();
         private readonly CheckBox _chkTeamZones = new CheckBox();
         private readonly CheckBox _chkMirrorX = new CheckBox();
+        private readonly CheckBox _chkRedstone = new CheckBox();
+        private readonly CheckBox _chkCmdBlocks = new CheckBox();
 
         private readonly DataGridView _gridPlacements = new DataGridView();
         private readonly TextBox _txtLog = new TextBox();
@@ -161,7 +163,15 @@ namespace Mc2Iw4x.Gui
 
             _chkMirrorX.Text = "Mirror map horizontally (X axis)";
             _chkMirrorX.AutoSize = true; _chkMirrorX.Location = new Point(14, y); _chkMirrorX.ForeColor = FgLight;
-            leftScroll.Controls.Add(_chkMirrorX);
+            leftScroll.Controls.Add(_chkMirrorX); y += 26;
+
+            _chkRedstone.Text = "Enable interactive redstone (buttons, plates, doors, pistons)";
+            _chkRedstone.AutoSize = true; _chkRedstone.Location = new Point(14, y); _chkRedstone.ForeColor = FgLight;
+            leftScroll.Controls.Add(_chkRedstone); y += 26;
+
+            _chkCmdBlocks.Text = "Enable command blocks (particles, sounds, /say, /setblock)";
+            _chkCmdBlocks.AutoSize = true; _chkCmdBlocks.Location = new Point(14, y); _chkCmdBlocks.ForeColor = FgLight;
+            leftScroll.Controls.Add(_chkCmdBlocks);
 
             split.Panel1.Controls.Add(leftScroll);
 
@@ -363,6 +373,8 @@ namespace Mc2Iw4x.Gui
             _chkClean.Checked = cfg.CleanTempFiles;
             _chkTeamZones.Checked = cfg.UseTeamZones;
             _chkMirrorX.Checked = cfg.MirrorX;
+            _chkRedstone.Checked = cfg.EnableRedstone;
+            _chkCmdBlocks.Checked = cfg.EnableCommandBlocks;
 
             _gridPlacements.Rows.Clear();
             foreach (var pl in cfg.Placements)
@@ -384,7 +396,9 @@ namespace Mc2Iw4x.Gui
                 CompileWithZoneBuilder = _chkCompile.Checked,
                 CleanTempFiles = _chkClean.Checked,
                 UseTeamZones = _chkTeamZones.Checked,
-                MirrorX = _chkMirrorX.Checked
+                MirrorX = _chkMirrorX.Checked,
+                EnableRedstone = _chkRedstone.Checked,
+                EnableCommandBlocks = _chkCmdBlocks.Checked
             };
             cfg.ApplyWeatherPreset(_cmbWeather.SelectedItem?.ToString() ?? "Snow (Derail)");
             cfg.ApplySkyPreset(_cmbSky.SelectedItem?.ToString() ?? "Auto (From Weather)");

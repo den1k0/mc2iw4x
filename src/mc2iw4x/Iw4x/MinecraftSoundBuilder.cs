@@ -448,7 +448,7 @@ namespace Mc2Iw4x.Iw4x
             int n = Math.Min(pcm.Length, TargetRate * 2);
             float peak = 0.0001f;
             for (int i = 0; i < n; i++) { float a = Math.Abs(pcm[i]); if (a > peak) peak = a; }
-            float norm = 0.88f / peak;
+            float norm = 0.97f / peak;
             using (var ms = new MemoryStream(44 + n * 2))
             using (var bw = new BinaryWriter(ms))
             {
@@ -493,14 +493,14 @@ namespace Mc2Iw4x.Iw4x
 
             var defs = new (string Alias, string EventId, float Pitch, float Vol)[]
             {
-                ("mc_rs_btn_on",     "block.stone_button.click_on",  1.0f, 0.72f),
-                ("mc_rs_btn_off",    "block.stone_button.click_off", 0.9f, 0.65f),
-                ("mc_rs_iron_open",  "block.iron_door.open",         1.0f, 0.78f),
-                ("mc_rs_iron_close", "block.iron_door.close",        1.0f, 0.78f),
-                ("mc_rs_wood_open",  "block.wooden_door.open",       1.0f, 0.75f),
-                ("mc_rs_wood_close", "block.wooden_door.close",      1.0f, 0.75f),
-                ("mc_rs_piston_out", "block.piston.extend",          1.0f, 0.80f),
-                ("mc_rs_piston_in",  "block.piston.contract",        1.0f, 0.78f)
+                ("mc_rs_btn_on",     "block.stone_button.click_on",  1.0f, 1.00f),
+                ("mc_rs_btn_off",    "block.stone_button.click_off", 0.9f, 0.96f),
+                ("mc_rs_iron_open",  "block.iron_door.open",         1.0f, 0.96f),
+                ("mc_rs_iron_close", "block.iron_door.close",        1.0f, 0.96f),
+                ("mc_rs_wood_open",  "block.wooden_door.open",       1.0f, 0.94f),
+                ("mc_rs_wood_close", "block.wooden_door.close",      1.0f, 0.94f),
+                ("mc_rs_piston_out", "block.piston.extend",          1.0f, 0.96f),
+                ("mc_rs_piston_in",  "block.piston.contract",        1.0f, 0.94f)
             };
 
             using (var doc = JsonDocument.Parse(File.ReadAllText(soundsJsonPath)))
@@ -523,7 +523,7 @@ namespace Mc2Iw4x.Iw4x
                     if (pcm == null) continue;
                     string wavRel = $"mc_cmd/{d.Alias}.wav";
                     File.WriteAllBytes(Path.Combine(modSrc, "loaded_sound", "mc_cmd", d.Alias + ".wav"), RenderOneShotWav(pcm));
-                    File.WriteAllText(Path.Combine(modSrc, "sounds", d.Alias + ".json"), BuildOneShotSoundAliasJson(d.Alias, wavRel, d.Vol, 48f, 460f), Encoding.ASCII);
+                    File.WriteAllText(Path.Combine(modSrc, "sounds", d.Alias + ".json"), BuildOneShotSoundAliasJson(d.Alias, wavRel, d.Vol, 96f, 720f), Encoding.ASCII);
                     packed.Add(d.Alias);
                 }
             }

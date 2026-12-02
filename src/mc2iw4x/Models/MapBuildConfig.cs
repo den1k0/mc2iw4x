@@ -92,6 +92,8 @@ namespace Mc2Iw4x.Models
         public bool CompileWithZoneBuilder { get; set; } = true;
         public bool CleanTempFiles { get; set; } = true;
         public bool MirrorX { get; set; } = false;
+        public bool EnableRedstone { get; set; } = true;
+        public bool EnableCommandBlocks { get; set; } = true;
 
         /// <summary>Optional tag names used for NBT Marker entities (matches pvw / custom datapack maps).</summary>
         public string DefenderMarkerTag { get; set; } = "witherspawn";

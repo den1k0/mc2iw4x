@@ -117,6 +117,12 @@ namespace Mc2Iw4x
                     case "--mirror-x":
                         cfg.MirrorX = true;
                         break;
+                    case "--no-redstone":
+                        cfg.EnableRedstone = false;
+                        break;
+                    case "--no-cmdblocks":
+                        cfg.EnableCommandBlocks = false;
+                        break;
                     default:
                         if (a.EndsWith(".nbt", StringComparison.OrdinalIgnoreCase))
                             cfg.Placements.Add(new StructurePlacement { FilePath = a });
@@ -172,6 +178,8 @@ Options:
   --weather <preset>       ""Snow (Derail)"" | ""Rain (Underpass)"" | ""Overcast Fog"" | ""Clear Day"" | ""Indoor / Dungeon"" | ""None (No FX/Fog)""
   --sky <preset|image>     ""Auto (From Weather)"" | ""Clear Blue Day (Bailout)"" | ""Stormy Dark (Gulag)"" | ""Sunset / Golden (Boneyard)"" | etc.
   --mirror-x               Mirror map horizontally along X axis
+  --no-redstone            Disable interactive redstone (buttons, plates, doors, trapdoors, pistons)
+  --no-cmdblocks           Disable command blocks (particles, playsound, /say, /setblock, levitation)
   --no-compile             Generate IW4x source files and .iwd without invoking ZoneBuilder
   --keep-temp              Keep temporary mods/<map>_src and userraw/dump folders after compile
 ");

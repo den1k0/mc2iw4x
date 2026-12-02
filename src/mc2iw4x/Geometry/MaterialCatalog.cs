@@ -384,21 +384,28 @@ namespace Mc2Iw4x.Geometry
                 ? _texLoader.LoadPngRGBAFull("armorstand_sheet", out int w, out int h)
                 : _texLoader.LoadPngRGBA("oak_planks", out w, out h, _warn);
             if (w <= 0 || h <= 0) { w = 64; h = 64; src = new byte[64 * 64 * 4]; }
-            int dw = 256, dh = 256;
-            byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, dw, dh);
+            // Fill transparent background with oak wood average & make 100% opaque so armor stand uses crisp opaque world shader!
             long sr = 0, sg = 0, sb = 0, cnt = 0;
             for (int i = 0; i < src.Length; i += 4)
                 if (src[i + 3] > 32) { sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; cnt++; }
             if (cnt == 0) cnt = 1;
+            byte avgR = (byte)(sr / cnt), avgG = (byte)(sg / cnt), avgB = (byte)(sb / cnt);
+            for (int i = 0; i < src.Length; i += 4)
+            {
+                if (src[i + 3] < 128) { src[i] = avgR; src[i + 1] = avgG; src[i + 2] = avgB; }
+                src[i + 3] = 255;
+            }
+            int dw = 512, dh = 512; // 8x per MC pixel (matches standard 16->128 block crispness!)
+            byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, dw, dh);
             string imgName = _prefix + "_" + key;
-            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dw, dh, up, false);
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dw, dh, up, false, noPicmip: true);
             int id = Materials.Count;
             Materials.Add(new MatDef
             {
                 Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
-                IsTransparent = true, IsCutout = true, IsDoubleSided = true, IsGlossy = false,
+                IsTransparent = false, IsCutout = false, IsDoubleSided = false, IsGlossy = false,
                 IsSky = false, SurfType = 21,
-                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+                AvgR = avgR, AvgG = avgG, AvgB = avgB
             });
             _matByKey[key] = id;
             return id;
@@ -457,10 +464,10 @@ namespace Mc2Iw4x.Geometry
                 if (src[i + 3] > 32) { sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; cnt++; }
             if (cnt == 0) cnt = 1;
 
-            int dw = 256, dh = 128;
+            int dw = 512, dh = 256; // 8x per MC pixel (matches standard 16->128 block crispness!)
             byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, dw, dh);
             string imgName = _prefix + "_" + key;
-            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dw, dh, up, false);
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dw, dh, up, false, noPicmip: true);
 
             bool glossy = m == "diamond" || m == "gold" || m == "iron" || m == "netherite" || m == "chainmail" || m == "copper";
             int id = Materials.Count;
@@ -577,10 +584,10 @@ namespace Mc2Iw4x.Geometry
 
         public int RegisterTextDisplayMat(TextDisplayEntity td, out float widthBlocks, out float heightBlocks)
         {
-            byte[] rgba = TextDisplayRenderer.RenderRGBA(td, out int texW, out int texH, out widthBlocks, out heightBlocks, out bool hasSemiTransBg);
+            byte[] rgba = TextDisplayRenderer.RenderRGBA(_texLoader, td, out int texW, out int texH, out widthBlocks, out heightBlocks, out bool hasSemiTransBg);
             string key = $"tdisp_{_textDisplayCounter}";
             string imgName = _prefix + "_td_" + (_textDisplayCounter++);
-            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(texW, texH, rgba, false);
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(texW, texH, rgba, false, noPicmip: true);
             int id = Materials.Count;
             Materials.Add(new MatDef
             {

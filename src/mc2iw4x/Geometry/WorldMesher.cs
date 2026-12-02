@@ -302,7 +302,9 @@ namespace Mc2Iw4x.Geometry
 
             // 0b. Discover interactive redstone mechanisms (buttons & plates -> doors, trapdoors, pistons, /setblock, impulse cmd blocks)
             // Must run BEFORE Pass 1 so dynamic pistons/pushed blocks/setblock voxels don't occlude neighbor faces or bake into static geometry!
-            var dynBlockKeys = BuildRedstoneMechanisms(res, world, WX, WY, WZ, log);
+            var dynBlockKeys = _cfg.EnableRedstone
+                ? BuildRedstoneMechanisms(res, world, WX, WY, WZ, log)
+                : new HashSet<int>();
             _dynBlockKeys = dynBlockKeys;
 
             // 1. Face-culled full opaque cubes
@@ -2377,8 +2379,13 @@ namespace Mc2Iw4x.Geometry
                     float pitRad = ide.Pitch * (float)Math.PI / 180.0f;
                     float cosP = (float)Math.Cos(pitRad), sinP = (float)Math.Sin(pitRad);
 
+                    bool flipItemY180 = !string.Equals(ide.DisplayMode, "fixed", StringComparison.OrdinalIgnoreCase) &&
+                                        !string.Equals(ide.DisplayMode, "head", StringComparison.OrdinalIgnoreCase);
+
                     Func<Vec3, Vec3> xformItem = lp =>
                     {
+                        // Minecraft ItemDisplayRenderer rotates items 180 deg around Y (cancelled by 'fixed'/'head' display transforms)
+                        if (flipItemY180) lp = new Vec3(-lp.X, lp.Y, -lp.Z);
                         Vec3 mp;
                         if (ide.Matrix16 != null && ide.Matrix16.Length >= 16)
                         {
@@ -3327,7 +3334,7 @@ namespace Mc2Iw4x.Geometry
 
             // Index impulse (regular) command blocks whose chain contains /particle, /playsound, /say, or /setblock
             var cmdByKey = new Dictionary<int, CommandBlockInfo>();
-            if (_vol.CommandBlocks != null)
+            if (_cfg.EnableCommandBlocks && _vol.CommandBlocks != null)
                 foreach (var cb in _vol.CommandBlocks)
                     cmdByKey[_vol.BlockKey(cb.Mx, cb.My, cb.Mz)] = cb;
 
@@ -3736,17 +3743,28 @@ namespace Mc2Iw4x.Geometry
                         else if (fc == "north") { pdz = -1; moveVec = new Vec3(0, _s, 0);  pDir = new Vec3(0, 1, 0); }
                         else                    { pdz = 1;  moveVec = new Vec3(0, -_s, 0); pDir = new Vec3(0, -1, 0); }
 
-                        // Trace pushable blocks along piston facing (up to 12 blocks, real Minecraft rule!)
+                        // Trace pushable solid blocks along piston facing (up to 12 blocks; buttons/plates/torches/carpets/etc. are NOT pushed as full cubes!)
                         var pushedBlocks = new List<(int bx, int by, int bz)>();
                         bool canPush = true;
                         for (int step = 1; step <= 13; step++)
                         {
                             int bx = tgt.tx + pdx * step, by = tgt.ty + pdy * step, bz = tgt.tz + pdz * step;
                             if (!inB(bx, by, bz)) { canPush = false; break; }
-                            string pbn = world[bx, by, bz].Name;
+                            var pbsCheck = world[bx, by, bz];
+                            string pbn = pbsCheck.Name;
                             if (MaterialCatalog.IsAirLike(pbn) || pbn == "minecraft:water" || pbn == "minecraft:lava") break;
+                            if (pbn.EndsWith("_button") || pbn.EndsWith("_pressure_plate") ||
+                                MaterialCatalog.IsTorchOrSmall(pbn) || MaterialCatalog.IsCrossPlant(pbn) ||
+                                MaterialCatalog.IsCarpet(pbn) || MaterialCatalog.IsRail(pbn) ||
+                                MaterialCatalog.IsSignOrBanner(pbn) || MaterialCatalog.IsDoor(pbn) ||
+                                MaterialCatalog.IsTrapdoor(pbn) || MaterialCatalog.IsMicroBlock(pbn))
+                            {
+                                // Non-cube decorative attachment (e.g. button resting on decorative floor piston) -> do not push/turn into a full cube!
+                                canPush = false; break;
+                            }
                             if (step > 12 || pbn == "minecraft:bedrock" || pbn == "minecraft:obsidian" || pbn == "minecraft:crying_obsidian" ||
-                                pbn == "minecraft:barrier" || pbn.EndsWith("command_block") || pbn == "minecraft:reinforced_deepslate")
+                                pbn == "minecraft:barrier" || pbn.EndsWith("command_block") || pbn == "minecraft:reinforced_deepslate" ||
+                                (!MaterialCatalog.IsFullOpaqueCube(pbsCheck) && !MaterialCatalog.IsGlassOrIce(pbn)))
                             {
                                 canPush = false; break;
                             }
