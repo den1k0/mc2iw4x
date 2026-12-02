@@ -18,6 +18,8 @@ namespace Mc2Iw4x.Iw4x
         public Vec3 Pos;
         public float Volume = 1.0f;
         public float Pitch = 1.0f;
+        public bool IsOneShot;
+        public int TriggerHeadKey = -1;
         public string Alias;
     }
 
@@ -43,9 +45,9 @@ namespace Mc2Iw4x.Iw4x
             out CmdPlaySoundDef def)
         {
             def = null;
-            // playsound <sound> <source> <targets> <x> <y> <z> [volume] [pitch] [minVolume]
+            // playsound <sound> <source> <targets> [<x> <y> <z> [volume] [pitch] [minVolume]]
             var m = Regex.Match(cmd,
-                @"\bplaysound\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)(?:\s+([0-9.]+))?(?:\s+([0-9.]+))?",
+                @"\bplaysound\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)(?:\s+([0-9.]+))?(?:\s+([0-9.]+))?)?",
                 RegexOptions.IgnoreCase);
             if (!m.Success) return false;
 
@@ -53,9 +55,9 @@ namespace Mc2Iw4x.Iw4x
             if (rawSnd.StartsWith("minecraft:")) rawSnd = rawSnd.Substring(10);
             if (string.IsNullOrEmpty(rawSnd)) return false;
 
-            float sx = ParseRelCoord(m.Groups[4].Value, ax);
-            float sy = ParseRelCoord(m.Groups[5].Value, ay);
-            float sz = ParseRelCoord(m.Groups[6].Value, az);
+            float sx = m.Groups[4].Success ? ParseRelCoord(m.Groups[4].Value, ax) : ax;
+            float sy = m.Groups[5].Success ? ParseRelCoord(m.Groups[5].Value, ay) : ay;
+            float sz = m.Groups[6].Success ? ParseRelCoord(m.Groups[6].Value, az) : az;
 
             // Ignore out-of-bounds absolute coordinates (e.g. from another dimension/lobby)
             if (sx < -12 || sx > vol.WX + 12 || sy < -16 || sy > vol.WY + 20 || sz < -12 || sz > vol.WZ + 12)
@@ -389,9 +391,9 @@ namespace Mc2Iw4x.Iw4x
                 foreach (var cs in sounds)
                 {
                     float iwVol = Math.Max(0.75f, Math.Min(1.0f, 0.68f + Math.Min(cs.Volume, 2.0f) * 0.25f));
-                    float distMin = 120f;
+                    float distMin = cs.IsOneShot ? 140f : 120f;
                     float distMax = Math.Max(520f, Math.Min(1200f, 480f + Math.Min(cs.Volume, 3.5f) * 200f));
-                    string sig = string.Format(Inv, "{0}|{1:F2}|{2:F2}", cs.SoundId, cs.Pitch, iwVol);
+                    string sig = string.Format(Inv, "{0}|{1}|{2:F2}|{3:F2}", cs.IsOneShot ? "os" : "lp", cs.SoundId, cs.Pitch, iwVol);
 
                     if (!aliasBySig.TryGetValue(sig, out string alias))
                     {
@@ -407,7 +409,7 @@ namespace Mc2Iw4x.Iw4x
                                 if (pcm != null) decoded.Add(pcm);
                             }
                             catch { }
-                            if (decoded.Count >= 4) break;
+                            if (decoded.Count >= (cs.IsOneShot ? 1 : 4)) break;
                         }
 
                         if (decoded.Count == 0)
@@ -416,12 +418,14 @@ namespace Mc2Iw4x.Iw4x
                             continue;
                         }
 
-                        alias = $"mc_cmd_snd_{idxCounter++}";
+                        alias = cs.IsOneShot ? $"mc_cmd_os_{idxCounter++}" : $"mc_cmd_snd_{idxCounter++}";
                         string wavRel = $"mc_cmd/{alias}.wav";
-                        byte[] wavBytes = Render20HzLoopWav(decoded);
+                        byte[] wavBytes = cs.IsOneShot ? RenderOneShotWav(decoded[0]) : Render20HzLoopWav(decoded);
                         File.WriteAllBytes(Path.Combine(modSrc, "loaded_sound", "mc_cmd", alias + ".wav"), wavBytes);
 
-                        string aliasJson = BuildLoopSoundAliasJson(alias, wavRel, iwVol, distMin, distMax);
+                        string aliasJson = cs.IsOneShot
+                            ? BuildOneShotSoundAliasJson(alias, wavRel, iwVol, distMin, distMax)
+                            : BuildLoopSoundAliasJson(alias, wavRel, iwVol, distMin, distMax);
                         File.WriteAllText(Path.Combine(modSrc, "sounds", alias + ".json"), aliasJson, Encoding.ASCII);
 
                         aliasBySig[sig] = alias;
@@ -429,7 +433,8 @@ namespace Mc2Iw4x.Iw4x
                     }
 
                     cs.Alias = alias;
-                    targetEmitters.Add(new SoundEmitter { Pos = cs.Pos, Alias = alias });
+                    if (!cs.IsOneShot)
+                        targetEmitters.Add(new SoundEmitter { Pos = cs.Pos, Alias = alias });
                 }
             }
 

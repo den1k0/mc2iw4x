@@ -19,6 +19,9 @@ namespace Mc2Iw4x.Iw4x
         public float Dx, Dy, Dz;
         public float Speed;
         public int Count;
+        public int RawCount = 1;
+        public bool IsOneShot;
+        public int TriggerHeadKey = -1;
         public byte R1 = 255, G1 = 255, B1 = 255;
         public byte R2 = 255, G2 = 255, B2 = 255;
         public bool HasCustomColor;
@@ -242,9 +245,15 @@ namespace Mc2Iw4x.Iw4x
             if (idx + 6 < toks.Count && float.TryParse(toks[idx + 6], NumberStyles.Float, Inv, out float spd))
                 res.Speed = Math.Max(0f, Math.Min(4f, Math.Abs(spd)));
             if (idx + 7 < toks.Count && int.TryParse(toks[idx + 7], NumberStyles.Integer, Inv, out int cnt))
-                res.Count = Math.Max(1, Math.Min(40, cnt));
+            {
+                res.RawCount = Math.Max(0, cnt);
+                res.Count = Math.Max(1, Math.Min(150, cnt));
+            }
             else
-                res.Count = 2;
+            {
+                res.RawCount = 1;
+                res.Count = 1;
+            }
 
             def = res;
             return true;
@@ -313,6 +322,55 @@ namespace Mc2Iw4x.Iw4x
                     RateMul = 6.5f, MinIntervalMs = 40, MaxIntervalMs = 140
                 };
             }
+            if (p == "heart")
+            {
+                return new ParticleProfile
+                {
+                    AtlasKey = "heart", ColBits = 0, RowBits = 0, EntryCount = 1,
+                    AtlasBehavior = 0, AtlasFps = 0,
+                    LifeBase = 900, LifeAmp = 250,
+                    SizeStart = 4.6f, SizeEnd = 4.2f, SizeAmp = 0.6f,
+                    VxBase = -0.006f, VxAmp = 0.012f, VyBase = -0.006f, VyAmp = 0.012f, VzBase = 0.024f, VzAmp = 0.016f,
+                    VelEndScale = 0.70f, GravityBase = 0f, GravityAmp = 0f,
+                    R1 = 255, G1 = 255, B1 = 255, A1 = 250,
+                    R2 = 255, G2 = 230, B2 = 235, A2 = 20,
+                    ColorJitter = 8, LightingFrac = 0,
+                    RateMul = 1.0f, MinIntervalMs = 50, MaxIntervalMs = 200
+                };
+            }
+            if (p == "firework" || p == "fireworks_spark")
+            {
+                return new ParticleProfile
+                {
+                    AtlasKey = "spark", ColBits = 2, RowBits = 1, EntryCount = 8,
+                    AtlasBehavior = 0, AtlasFps = 9,
+                    LifeBase = 950, LifeAmp = 400,
+                    SizeStart = 4.2f, SizeEnd = 1.6f, SizeAmp = 1.0f,
+                    VxBase = -0.032f, VxAmp = 0.064f, VyBase = -0.032f, VyAmp = 0.064f, VzBase = -0.015f, VzAmp = 0.068f,
+                    VelEndScale = 0.45f, GravityBase = 0.085f, GravityAmp = 0.025f,
+                    R1 = 255, G1 = 255, B1 = 255, A1 = 255,
+                    R2 = 240, G2 = 245, B2 = 255, A2 = 0,
+                    ColorJitter = 16, LightingFrac = 0,
+                    RateMul = 1.0f, MinIntervalMs = 25, MaxIntervalMs = 150
+                };
+            }
+            if (p == "note" || p == "angry_villager" || p == "happy_villager")
+            {
+                string ak = (p == "note") ? "note" : (p == "angry_villager" ? "angry" : "glint");
+                return new ParticleProfile
+                {
+                    AtlasKey = ak, ColBits = 0, RowBits = 0, EntryCount = 1,
+                    AtlasBehavior = 0, AtlasFps = 0,
+                    LifeBase = 900, LifeAmp = 300,
+                    SizeStart = 4.2f, SizeEnd = 3.2f, SizeAmp = 0.6f,
+                    VxBase = -0.006f, VxAmp = 0.012f, VyBase = -0.006f, VyAmp = 0.012f, VzBase = 0.020f, VzAmp = 0.014f,
+                    VelEndScale = 0.65f, GravityBase = 0f, GravityAmp = 0f,
+                    R1 = 255, G1 = 255, B1 = 255, A1 = 250,
+                    R2 = 255, G2 = 255, B2 = 255, A2 = 10,
+                    ColorJitter = (p == "note") ? 90 : 10, LightingFrac = 0,
+                    RateMul = 1.0f, MinIntervalMs = 50, MaxIntervalMs = 200
+                };
+            }
             if (p == "barrier" || ((p == "block_marker" || p == "block") && cp.BlockName == "barrier"))
             {
                 // Stationary single-spot Minecraft barrier border marker (item/barrier.png, exact 1-block sprite, zero random drift)
@@ -328,6 +386,22 @@ namespace Mc2Iw4x.Iw4x
                     R2 = 255, G2 = 255, B2 = 255, A2 = 255,
                     ColorJitter = 0, LightingFrac = 0,
                     RateMul = 1.0f, MinIntervalMs = 1000, MaxIntervalMs = 1000
+                };
+            }
+            if (p == "block_marker" && !string.IsNullOrEmpty(cp.BlockName) && texLoader != null && texLoader.ContainsKey(cp.BlockName))
+            {
+                return new ParticleProfile
+                {
+                    AtlasKey = "blk_" + cp.BlockName, ColBits = 0, RowBits = 0, EntryCount = 1,
+                    AtlasBehavior = 0, AtlasFps = 0,
+                    LifeBase = 1100, LifeAmp = 200,
+                    SizeStart = 12.0f, SizeEnd = 12.0f, SizeAmp = 1.0f,
+                    VxBase = 0f, VxAmp = 0f, VyBase = 0f, VyAmp = 0f, VzBase = 0f, VzAmp = 0f,
+                    VelEndScale = 1.0f, GravityBase = 0f, GravityAmp = 0f,
+                    R1 = 255, G1 = 255, B1 = 255, A1 = 225,
+                    R2 = 255, G2 = 255, B2 = 255, A2 = 20,
+                    ColorJitter = 8, LightingFrac = 60,
+                    RateMul = 1.0f, MinIntervalMs = 120, MaxIntervalMs = 260
                 };
             }
             if (p == "dust_pillar" || p == "falling_dust" || p == "block" || p == "block_marker")
@@ -691,6 +765,31 @@ namespace Mc2Iw4x.Iw4x
                 {
                     Key = "barrier", Cols = 1, Rows = 1, CellSize = 128,
                     FrameKeys = new[] { "item_barrier" }
+                },
+                ["heart"] = new AtlasSpec
+                {
+                    Key = "heart", Cols = 1, Rows = 1, CellSize = 64,
+                    FrameKeys = new[] { "particle_heart" }
+                },
+                ["spark"] = new AtlasSpec
+                {
+                    Key = "spark", Cols = 4, Rows = 2, CellSize = 64,
+                    FrameKeys = new[] { "particle_spark_7", "particle_spark_6", "particle_spark_5", "particle_spark_4", "particle_spark_3", "particle_spark_2", "particle_spark_1", "particle_spark_0" }
+                },
+                ["note"] = new AtlasSpec
+                {
+                    Key = "note", Cols = 1, Rows = 1, CellSize = 64,
+                    FrameKeys = new[] { "particle_note" }
+                },
+                ["angry"] = new AtlasSpec
+                {
+                    Key = "angry", Cols = 1, Rows = 1, CellSize = 64,
+                    FrameKeys = new[] { "particle_angry" }
+                },
+                ["glint"] = new AtlasSpec
+                {
+                    Key = "glint", Cols = 1, Rows = 1, CellSize = 64,
+                    FrameKeys = new[] { "particle_glint" }
                 }
             };
         }
@@ -921,29 +1020,75 @@ namespace Mc2Iw4x.Iw4x
             {
                 var prof = BuildProfile(cp, cat.TexLoader);
                 if (!atlases.TryGetValue(prof.AtlasKey, out var spec))
-                    spec = atlases["generic"];
+                {
+                    if (prof.AtlasKey.StartsWith("blk_") && cat.TexLoader != null && cat.TexLoader.ContainsKey(prof.AtlasKey.Substring(4)))
+                    {
+                        string bn = prof.AtlasKey.Substring(4);
+                        spec = new AtlasSpec { Key = prof.AtlasKey, Cols = 1, Rows = 1, CellSize = 64, FrameKeys = new[] { bn } };
+                        atlases[prof.AtlasKey] = spec;
+                    }
+                    else
+                    {
+                        spec = atlases["generic"];
+                    }
+                }
 
                 EnsureAtlasBuilt(spec, shortTag, cat.TexLoader, cat, modSrc);
                 string matName = $"mc_pt_{shortTag}_{spec.Key}";
 
-                // Map MC (dx, dy, dz) standard deviation -> IW4x spawnOrigin (X, Y, Z) box (stationary markers lock to exact spot!)
+                // Authentic Minecraft /particle physics:
+                // - count == 0 spawns 1 particle at exact (x,y,z) with directional velocity (dx, dy, dz) * speed
+                // - count > 0 spawns Gaussian spread N(0, d) (~1.5*d half-extent) with radial speed dispersion
+                // - repeating command blocks fire at 20Hz (50ms per tick -> interval = 50ms / count, safely capped per emitter)
+                // - impulse (button-triggered) command blocks fire a one-shot burst of `count` particles!
                 bool isFixedMarker = (prof.AtlasKey == "barrier");
-                float halfX = isFixedMarker ? 0f : Math.Min(560f, cp.Dx * 1.65f * cfg.BlockScale);
-                float halfY = isFixedMarker ? 0f : Math.Min(560f, cp.Dz * 1.65f * cfg.BlockScale);
-                float halfZ = isFixedMarker ? 0f : Math.Min(360f, cp.Dy * 1.65f * cfg.BlockScale);
+                bool zeroCountPoint = (cp.RawCount == 0);
+                float halfX = (isFixedMarker || zeroCountPoint) ? 0f : Math.Min(560f, cp.Dx * 1.5f * cfg.BlockScale);
+                float halfY = (isFixedMarker || zeroCountPoint) ? 0f : Math.Min(560f, cp.Dz * 1.5f * cfg.BlockScale);
+                float halfZ = (isFixedMarker || zeroCountPoint) ? 0f : Math.Min(360f, cp.Dy * 1.5f * cfg.BlockScale);
 
-                float ratePerSec = Math.Max(2.0f, cp.Count * prof.RateMul);
-                int intervalMs = isFixedMarker ? prof.MinIntervalMs : Math.Max(prof.MinIntervalMs, Math.Min(prof.MaxIntervalMs, (int)Math.Round(1000.0f / ratePerSec)));
+                int intervalMs;
+                if (isFixedMarker)
+                {
+                    intervalMs = 1000;
+                }
+                else if (cp.IsOneShot)
+                {
+                    intervalMs = 0;
+                }
+                else
+                {
+                    // True 20Hz Minecraft repeating command block rate: 50ms / count, bounded to <= ~48 live particles/emitter
+                    int raw20Hz = Math.Max(15, (int)Math.Round(50.0 / Math.Max(1, cp.Count)));
+                    int safeFloor = Math.Max(18, (prof.LifeBase + prof.LifeAmp / 2) / 48);
+                    if (prof.AtlasKey == "drip") safeFloor = Math.Max(safeFloor, 140);
+                    intervalMs = Math.Max(safeFloor, Math.Min(prof.MaxIntervalMs, raw20Hz));
+                }
 
-                // Speed boost from command's speed arg (if > 0)
-                float spdBoost = (!isFixedMarker && cp.Speed > 0.001f) ? Math.Min(0.06f, cp.Speed * 0.035f) : 0f;
-                float vxBase = isFixedMarker ? 0f : (prof.VxBase - spdBoost * 0.5f), vxAmp = isFixedMarker ? 0f : (prof.VxAmp + spdBoost);
-                float vyBase = isFixedMarker ? 0f : (prof.VyBase - spdBoost * 0.5f), vyAmp = isFixedMarker ? 0f : (prof.VyAmp + spdBoost);
-                float vzBase = isFixedMarker ? 0f : prof.VzBase, vzAmp = isFixedMarker ? 0f : (prof.VzAmp + spdBoost * 0.5f);
+                float spdVel = (!isFixedMarker && cp.Speed > 0.001f) ? Math.Min(0.28f, cp.Speed * 0.45f) : 0f;
+                float vxBase, vxAmp, vyBase, vyAmp, vzBase, vzAmp;
+                if (isFixedMarker)
+                {
+                    vxBase = vxAmp = vyBase = vyAmp = vzBase = vzAmp = 0f;
+                }
+                else if (zeroCountPoint && spdVel > 0f)
+                {
+                    // Minecraft count=0 directional velocity mode
+                    vxBase = cp.Dx * spdVel; vxAmp = 0.004f;
+                    vyBase = -cp.Dz * spdVel; vyAmp = 0.004f;
+                    vzBase = cp.Dy * spdVel; vzAmp = 0.004f;
+                }
+                else
+                {
+                    vxBase = prof.VxBase - spdVel; vxAmp = prof.VxAmp + spdVel * 2f;
+                    vyBase = prof.VyBase - spdVel; vyAmp = prof.VyAmp + spdVel * 2f;
+                    vzBase = prof.VzBase - spdVel * 0.6f; vzAmp = prof.VzAmp + spdVel * 1.6f;
+                }
 
-                string sig = string.Format(Inv, "{0}|{1}|{2:F0}|{3:F0}|{4:F0}|{5}|{6},{7},{8}|{9},{10},{11}|{12:F2}|{13:F3}",
-                    cp.ParticleType, spec.Key, halfX, halfY, halfZ, intervalMs,
-                    prof.R1, prof.G1, prof.B1, prof.R2, prof.G2, prof.B2, cp.Scale, spdBoost);
+                int burstCount = cp.IsOneShot ? Math.Max(1, Math.Min(120, cp.Count)) : 0;
+                string sig = string.Format(Inv, "{0}|{1}|{2}|{3}|{4:F0}|{5:F0}|{6:F0}|{7}|{8},{9},{10}|{11},{12},{13}|{14:F2}|{15:F3}|{16:F3}|{17:F3}|{18:F3}",
+                    cp.IsOneShot ? "os" : "lp", cp.ParticleType, spec.Key, burstCount, halfX, halfY, halfZ, intervalMs,
+                    prof.R1, prof.G1, prof.B1, prof.R2, prof.G2, prof.B2, cp.Scale, spdVel, vxBase, vyBase, vzBase);
 
                 if (fxBySignature.TryGetValue(sig, out var cached))
                 {
@@ -983,23 +1128,29 @@ namespace Mc2Iw4x.Iw4x
                     prof.B1 + (prof.B2 - prof.B1) * 0.67f,
                     prof.A1 * 0.82f + prof.A2 * 0.18f, prof.ColorJitter, s2, prof.SizeAmp);
                 string vis3 = BuildVisSample(prof.R2, prof.G2, prof.B2, prof.A2, prof.ColorJitter, s3, prof.SizeAmp);
-                int spawnDelayAmp = isFixedMarker ? 0 : Math.Min(400, intervalMs * 2);
+                int spawnDelayAmp = (isFixedMarker || cp.IsOneShot) ? 0 : Math.Min(250, intervalMs * 2);
+                int fxFlags = cp.IsOneShot ? 0 : 1;
+                int loopLife = cp.IsOneShot ? 0 : 2147483647;
+                int loopCnt = cp.IsOneShot ? 0 : 1;
+                int oneShotCnt = cp.IsOneShot ? 1 : 0;
+                int spawnA = cp.IsOneShot ? burstCount : 2147483647;
+                int spawnB = cp.IsOneShot ? 0 : intervalMs;
 
                 string fxJson = $@"{{
     ""version"": 3,
     ""name"": ""{fxPath}"",
-    ""flags"": 1,
+    ""flags"": {fxFlags},
     ""totalSize"": 1496,
-    ""msecLoopingLife"": 2147483647,
-    ""elemDefCountLooping"": 1,
-    ""elemDefCountOneShot"": 0,
+    ""msecLoopingLife"": {loopLife},
+    ""elemDefCountLooping"": {loopCnt},
+    ""elemDefCountOneShot"": {oneShotCnt},
     ""elemDefCountEmission"": 0,
     ""elemDefs"": [
         {{
             ""flags"": {elemFlags},
             ""spawn"": {{
-                ""A"": 2147483647,
-                ""B"": {intervalMs}
+                ""A"": {spawnA},
+                ""B"": {spawnB}
             }},
             ""spawnRange"": {{
                 ""base"": 0.0,

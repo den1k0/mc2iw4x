@@ -165,6 +165,11 @@ namespace Mc2Iw4x.Nbt
                 if ((v = g("east")) != null) { bs.FaceE = (v == "true"); bs.WallE = v; }
                 if ((v = g("west")) != null) { bs.FaceW = (v == "true"); bs.WallW = v; }
             }
+            // Aquatic blocks that are always intrinsically waterlogged in Minecraft (no waterlogged property in NBT)
+            if (bname == "minecraft:kelp" || bname == "minecraft:kelp_plant" ||
+                bname == "minecraft:seagrass" || bname == "minecraft:tall_seagrass" ||
+                bname == "minecraft:bubble_column")
+                bs.Waterlogged = true;
             return bs;
         }
 
@@ -310,7 +315,19 @@ namespace Mc2Iw4x.Nbt
                         {
                             string cmd = bnbt["Command"].ToString().Trim();
                             if (!string.IsNullOrEmpty(cmd))
-                                vol.CommandBlocks.Add(new CommandBlockInfo { Mx = gx, My = gy, Mz = gz, Command = cmd });
+                            {
+                                string cbType = (bstate.Name == "minecraft:repeating_command_block") ? "repeating"
+                                    : (bstate.Name == "minecraft:chain_command_block" ? "chain" : "impulse");
+                                bool isAuto = bnbt.ContainsKey("auto") && Convert.ToInt32(bnbt["auto"]) != 0;
+                                vol.CommandBlocks.Add(new CommandBlockInfo
+                                {
+                                    Mx = gx, My = gy, Mz = gz,
+                                    Command = cmd,
+                                    BlockType = cbType,
+                                    Facing = string.IsNullOrEmpty(bstate.Facing) ? "up" : bstate.Facing,
+                                    Auto = isAuto
+                                });
+                            }
                         }
                         if (bnbt.ContainsKey("sherds") && bnbt["sherds"] is List<object> sherdList && sherdList.Count > 0)
                         {

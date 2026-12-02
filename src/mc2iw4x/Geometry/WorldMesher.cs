@@ -2869,12 +2869,18 @@ namespace Mc2Iw4x.Geometry
             res.ColBoxes.Add(new ColBox { Min = new Vec3(res.BxMin, res.ByMin - 64, res.BzMin), Max = new Vec3(res.BxMax, res.ByMin, wallZ1), MatIdx = MaterialCatalog.CMAT_SKY });
             res.ColBoxes.Add(new ColBox { Min = new Vec3(res.BxMin, res.ByMax, res.BzMin), Max = new Vec3(res.BxMax, res.ByMax + 64, wallZ1), MatIdx = MaterialCatalog.CMAT_SKY });
 
-            // 5. Build balanced collision BSP tree
+            // 5. Build balanced collision BSP tree (always guarantee >= 1 root node/plane so IW4x CM_TraceThroughTree never dereferences null cm.nodes!)
             res.BspLeafs.Add(new BspLeaf { LbnIdx = 0, Contents = 0, Bounds = Bounds.FromMinMax(new Vec3(0, 0, 0), new Vec3(0, 0, 0)) });
             res.Lbns.Add(new Lbn { BrushCount = 0, FirstBrushIdx = 0, Contents = 0 });
             var allIdx = new List<int>(res.ColBoxes.Count);
             for (int i = 0; i < res.ColBoxes.Count; i++) allIdx.Add(i);
-            BuildBspRec(res, allIdx, 0);
+            int bspRoot = BuildBspRec(res, allIdx, 0);
+            if (res.BspNodes.Count == 0)
+            {
+                int pIdx = res.BspPlanes.Count;
+                res.BspPlanes.Add(new BspPlane { Normal = new Vec3(1, 0, 0), Dist = (res.BxMin + res.BxMax) * 0.5f, Type = 0 });
+                res.BspNodes.Add(new BspNode { PlaneIdx = pIdx, Left = bspRoot, Right = bspRoot });
+            }
 
             // 6. Split large surfaces <= 50k verts & partition [opaque+cutout+sky] BEFORE [alpha-blended transparent]
             //    so GfxWorldDpvsStatic litOpaqueSurfs & litTransSurfs ALWAYS draw sky BEFORE glass/water!
@@ -3009,12 +3015,60 @@ namespace Mc2Iw4x.Geometry
         private HashSet<int> BuildRedstoneMechanisms(MeshBuildResult res, BlockState[,,] world, int WX, int WY, int WZ, Action<string> log)
         {
             var dynKeys = new HashSet<int>();
-            var triggers = new List<(int x, int y, int z, bool isPlate, List<(int tx, int ty, int tz, bool isDoor)> targets)>();
+            var triggers = new List<(int x, int y, int z, bool isPlate, List<(int tx, int ty, int tz, bool isDoor)> targets, List<int> cmdHeads)>();
 
             Func<int, int, int, bool> inB = (ix, iy, iz) => ix >= 0 && ix < WX && iy >= 0 && iy < WY && iz >= 0 && iz < WZ;
             int[] ddx = { 1, -1, 0, 0, 0, 0 };
             int[] ddy = { 0, 0, 1, -1, 0, 0 };
             int[] ddz = { 0, 0, 0, 0, 1, -1 };
+
+            // Index impulse (regular) command blocks whose chain contains at least one /particle or /playsound command
+            var cmdByKey = new Dictionary<int, CommandBlockInfo>();
+            if (_vol.CommandBlocks != null)
+                foreach (var cb in _vol.CommandBlocks)
+                    cmdByKey[_vol.BlockKey(cb.Mx, cb.My, cb.Mz)] = cb;
+
+            var activeImpulseHeads = new HashSet<int>();
+            if (cmdByKey.Count > 0)
+            {
+                Action<int, int, int, string, Action<int, int, int>> stepDir = (cx, cy, cz, fc, cbPos) =>
+                {
+                    if (fc == "up") cbPos(cx, cy + 1, cz);
+                    else if (fc == "down") cbPos(cx, cy - 1, cz);
+                    else if (fc == "east") cbPos(cx + 1, cy, cz);
+                    else if (fc == "west") cbPos(cx - 1, cy, cz);
+                    else if (fc == "north") cbPos(cx, cy, cz - 1);
+                    else cbPos(cx, cy, cz + 1);
+                };
+                foreach (var kv in cmdByKey)
+                {
+                    if (kv.Value.BlockType != "impulse") continue;
+                    bool hasAction = false;
+                    int cx = kv.Value.Mx, cy = kv.Value.My, cz = kv.Value.Mz;
+                    var seen = new HashSet<int>();
+                    for (int step = 0; step < 32 && inB(cx, cy, cz); step++)
+                    {
+                        int ck = _vol.BlockKey(cx, cy, cz);
+                        if (!seen.Add(ck)) break;
+                        string bName = world[cx, cy, cz].Name;
+                        if (step == 0 && bName != "minecraft:command_block") break;
+                        if (step > 0 && bName != "minecraft:chain_command_block") break;
+                        if (cmdByKey.TryGetValue(ck, out var cbi))
+                        {
+                            string cLow = cbi.Command.ToLowerInvariant();
+                            if (cLow.Contains("particle ") || cLow.Contains("playsound "))
+                            {
+                                hasAction = true;
+                                break;
+                            }
+                        }
+                        int nx = cx, ny = cy, nz = cz;
+                        stepDir(cx, cy, cz, world[cx, cy, cz].Facing ?? "up", (a, b, c) => { nx = a; ny = b; nz = c; });
+                        cx = nx; cy = ny; cz = nz;
+                    }
+                    if (hasAction) activeImpulseHeads.Add(kv.Key);
+                }
+            }
 
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < WY; y++)
@@ -3028,6 +3082,8 @@ namespace Mc2Iw4x.Geometry
 
                         var linkedSet = new HashSet<int>();
                         var linkedList = new List<(int tx, int ty, int tz, bool isDoor)>();
+                        var linkedCmdSet = new HashSet<int>();
+                        var linkedCmdList = new List<int>();
                         var visited = new HashSet<int>();
                         var q = new Queue<(int px, int py, int pz, int dist, bool isWire)>();
 
@@ -3055,10 +3111,17 @@ namespace Mc2Iw4x.Geometry
                         while (q.Count > 0)
                         {
                             var cur = q.Dequeue();
+                            int curK = _vol.BlockKey(cur.px, cur.py, cur.pz);
+                            if (activeImpulseHeads.Contains(curK) && linkedCmdSet.Add(curK))
+                                linkedCmdList.Add(curK);
+
                             for (int di = 0; di < 6; di++)
                             {
                                 int nx = cur.px + ddx[di], ny = cur.py + ddy[di], nz = cur.pz + ddz[di];
                                 if (!inB(nx, ny, nz)) continue;
+                                int nk = _vol.BlockKey(nx, ny, nz);
+                                if (activeImpulseHeads.Contains(nk) && linkedCmdSet.Add(nk))
+                                    linkedCmdList.Add(nk);
                                 var nb = world[nx, ny, nz];
                                 string nn = nb.Name;
                                 if (MaterialCatalog.IsDoor(nn))
@@ -3096,8 +3159,8 @@ namespace Mc2Iw4x.Geometry
                             }
                         }
 
-                        if (linkedList.Count > 0)
-                            triggers.Add((x, y, z, isPlt, linkedList));
+                        if (linkedList.Count > 0 || linkedCmdList.Count > 0)
+                            triggers.Add((x, y, z, isPlt, linkedList, linkedCmdList));
                     }
 
             if (triggers.Count == 0) return dynKeys;
@@ -3345,18 +3408,18 @@ namespace Mc2Iw4x.Geometry
                 }
             }
 
-            // 2. Create interactive trigger submodels (buttons & pressure plates) linked to the movers
+            // 2. Create interactive trigger submodels (buttons & pressure plates) linked to doors/trapdoors and/or impulse command blocks
             int btnCnt = 0, pltCnt = 0;
             foreach (var trig in triggers)
             {
-                if (res.DynSubmodels.Count >= 44) break;
+                if (res.DynSubmodels.Count >= 60) break;
                 var linkedIdx = new List<int>();
                 foreach (var tgt in trig.targets)
                 {
                     if (moverIdxByKey.TryGetValue(_vol.BlockKey(tgt.tx, tgt.ty, tgt.tz), out int midx) && !linkedIdx.Contains(midx))
                         linkedIdx.Add(midx);
                 }
-                if (linkedIdx.Count == 0) continue;
+                if (linkedIdx.Count == 0 && trig.cmdHeads.Count == 0) continue;
 
                 int tk = _vol.BlockKey(trig.x, trig.y, trig.z);
                 dynKeys.Add(tk);
@@ -3418,7 +3481,8 @@ namespace Mc2Iw4x.Geometry
                         Origin = pivot,
                         OpenMove = moveDelta,
                         HoldSeconds = bs.Name.Contains("wood") || bs.Name.Contains("oak") || bs.Name.Contains("spruce") || bs.Name.Contains("birch") || bs.Name.Contains("bamboo") || bs.Name.Contains("cherry") ? 3.0f : 2.5f,
-                        LinkedTargetIndices = linkedIdx
+                        LinkedTargetIndices = linkedIdx,
+                        LinkedCmdHeadKeys = trig.cmdHeads
                     };
                     dm.Surfaces.AddRange(surfMap.Values);
                     dm.ColBoxes.Add(new ColBox { Min = (bMin - pad) - pivot, Max = (bMax + pad) - pivot, MatIdx = cm });
@@ -3443,7 +3507,8 @@ namespace Mc2Iw4x.Geometry
                         HoldSeconds = 0.7f,
                         PlateMin = new Vec3(x0 - 5f, y0 - 5f, z0 - 8f),
                         PlateMax = new Vec3(x1 + 5f, y1 + 5f, z0 + 30f),
-                        LinkedTargetIndices = linkedIdx
+                        LinkedTargetIndices = linkedIdx,
+                        LinkedCmdHeadKeys = trig.cmdHeads
                     };
                     dm.Surfaces.AddRange(surfMap.Values);
                     dm.ColBoxes.Add(new ColBox { Min = bMin - pivot, Max = bMax - pivot, MatIdx = cm });

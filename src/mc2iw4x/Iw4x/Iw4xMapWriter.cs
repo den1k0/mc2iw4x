@@ -79,7 +79,7 @@ namespace Mc2Iw4x.Iw4x
             };
 
             // Parse command blocks (/effect give ... levitation, /damage, /particle, /playsound)
-            ParseCommandBlocks(vol, mesher, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles, out var cmdSounds);
+            ParseCommandBlocks(vol, mesher, mesh, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles, out var cmdSounds);
 
             // 1. Copy GPU-outdoor-culled falling snow/rain FX shaders & effect_blend shaders for custom MC particles
             if (cfg.EnableSnowFx)
@@ -371,7 +371,7 @@ namespace Mc2Iw4x.Iw4x
                 var rsSndAliases = MinecraftSoundBuilder.GenerateRedstoneSounds(cfg, modSrc, log);
                 customSounds.AddRange(rsSndAliases);
             }
-            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles);
+            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles, cmdSounds);
 
             log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}, CmdSounds={cmdSounds.Count}, RedstoneSubs={mesh.DynSubmodels.Count}");
         }
@@ -439,8 +439,10 @@ namespace Mc2Iw4x.Iw4x
             var hardpoints = new List<NbtMarker>();
             foreach (var mk in vol.Markers)
             {
-                if (!string.IsNullOrEmpty(cfg.DefenderMarkerTag) && mk.Tag.Equals(cfg.DefenderMarkerTag, StringComparison.OrdinalIgnoreCase)) defAnchor = mk;
-                else if (!string.IsNullOrEmpty(cfg.AttackerMarkerTag) && mk.Tag.Equals(cfg.AttackerMarkerTag, StringComparison.OrdinalIgnoreCase)) atkAnchor = mk;
+                if ((!string.IsNullOrEmpty(cfg.DefenderMarkerTag) && mk.Tag.Equals(cfg.DefenderMarkerTag, StringComparison.OrdinalIgnoreCase)) ||
+                    mk.Tag.Equals("ctspawn", StringComparison.OrdinalIgnoreCase)) defAnchor = mk;
+                else if ((!string.IsNullOrEmpty(cfg.AttackerMarkerTag) && mk.Tag.Equals(cfg.AttackerMarkerTag, StringComparison.OrdinalIgnoreCase)) ||
+                    mk.Tag.Equals("tspawn", StringComparison.OrdinalIgnoreCase)) atkAnchor = mk;
                 else if (!string.IsNullOrEmpty(cfg.DynamicSpawnMarkerTag) && mk.Tag.Equals(cfg.DynamicSpawnMarkerTag, StringComparison.OrdinalIgnoreCase)) nbtSpawns.Add(mk);
                 else if (!string.IsNullOrEmpty(cfg.BombSiteMarkerTag) && mk.Tag.Equals(cfg.BombSiteMarkerTag, StringComparison.OrdinalIgnoreCase)) bombPlants.Add(mk);
                 else if (!string.IsNullOrEmpty(cfg.HardpointMarkerTag) && mk.Tag.Equals(cfg.HardpointMarkerTag, StringComparison.OrdinalIgnoreCase)) hardpoints.Add(mk);
@@ -567,8 +569,101 @@ namespace Mc2Iw4x.Iw4x
                 ents.AppendLine(string.Format(Inv, "{{\n\"classname\" \"trigger_multiple\"\n\"targetname\" \"radiotrigger\"\n\"origin\" \"{0} {1} {2}\"\n\"model\" \"*7\"\n}}", hx, hy, hz + 48));
             }
 
-            var bpB = bombPlants.Count > 0 ? bombPlants[0] : findWalkableNear(WX * 0.35f, WZ * 0.25f);
-            var bpA = bombPlants.Count > 1 ? bombPlants[1] : findWalkableNear(WX * 0.35f, WZ * 0.75f);
+            NbtMarker bpA, bpB;
+            if (bombPlants.Count >= 2)
+            {
+                Func<string[], (bool isA, bool isB)> classifyLines = (lines) =>
+                {
+                    if (lines == null) return (false, false);
+                    bool foundA = false, foundB = false;
+                    var joinedSb = new StringBuilder();
+                    foreach (var raw in lines)
+                    {
+                        if (string.IsNullOrWhiteSpace(raw)) continue;
+                        string s = raw.Trim().ToUpperInvariant();
+                        if (joinedSb.Length > 0) joinedSb.Append(' ');
+                        joinedSb.Append(s);
+                        string stripped = Regex.Replace(s, @"[\[\]\(\)<>\-=|*#:\s]+", "");
+                        if (stripped == "A") foundA = true;
+                        else if (stripped == "B") foundB = true;
+                    }
+                    string joined = joinedSb.ToString();
+                    if (!foundA && Regex.IsMatch(joined, @"\b(?:BOMBSITE|SITE|BOMB|PLANT)\s*A\b")) foundA = true;
+                    if (!foundB && Regex.IsMatch(joined, @"\b(?:BOMBSITE|SITE|BOMB|PLANT)\s*B\b")) foundB = true;
+                    if (foundA && foundB) return (false, false);
+                    return (foundA, foundB);
+                };
+
+                Func<NbtMarker, (float scA, float scB)> scoreBombSigns = (bp) =>
+                {
+                    float scA = 0f, scB = 0f;
+                    const float maxR2 = 100f; // 10 blocks radius
+                    if (vol.SignDataMap != null)
+                    {
+                        foreach (var kv in vol.SignDataMap)
+                        {
+                            int sz = kv.Key % WZ;
+                            int tmp = kv.Key / WZ;
+                            int sy = tmp % WY;
+                            int sx = tmp / WY;
+                            float dx = (sx + 0.5f) - bp.Mx;
+                            float dy = (sy + 0.5f) - bp.My;
+                            float dz = (sz + 0.5f) - bp.Mz;
+                            float d2 = dx * dx + dy * dy + dz * dz;
+                            if (d2 > maxR2) continue;
+                            float w = 1f / Math.Max(0.25f, d2);
+                            var cf = classifyLines(kv.Value.FrontLines);
+                            var cb = classifyLines(kv.Value.BackLines);
+                            if (cf.isA || cb.isA) scA += w;
+                            if (cf.isB || cb.isB) scB += w;
+                        }
+                    }
+                    if (vol.TextDisplays != null)
+                    {
+                        foreach (var td in vol.TextDisplays)
+                        {
+                            if (string.IsNullOrWhiteSpace(td.Text)) continue;
+                            float dx = td.X - bp.Mx;
+                            float dy = td.Y - bp.My;
+                            float dz = td.Z - bp.Mz;
+                            float d2 = dx * dx + dy * dy + dz * dz;
+                            if (d2 > maxR2) continue;
+                            float w = 1f / Math.Max(0.25f, d2);
+                            var ct = classifyLines(td.Text.Split('\n'));
+                            if (ct.isA) scA += w;
+                            if (ct.isB) scB += w;
+                        }
+                    }
+                    return (scA, scB);
+                };
+
+                var s0 = scoreBombSigns(bombPlants[0]);
+                var s1 = scoreBombSigns(bombPlants[1]);
+                float net0 = s0.scA - s0.scB;
+                float net1 = s1.scA - s1.scB;
+                if (net0 > net1 + 1e-4f)
+                {
+                    bpA = bombPlants[0];
+                    bpB = bombPlants[1];
+                    log?.Invoke($"Matched bombsites from nearby signs: Site A=({bpA.Mx:F1},{bpA.My:F1},{bpA.Mz:F1}) [A={s0.scA:F2},B={s0.scB:F2}], Site B=({bpB.Mx:F1},{bpB.My:F1},{bpB.Mz:F1}) [A={s1.scA:F2},B={s1.scB:F2}]");
+                }
+                else if (net1 > net0 + 1e-4f)
+                {
+                    bpA = bombPlants[1];
+                    bpB = bombPlants[0];
+                    log?.Invoke($"Matched bombsites from nearby signs: Site A=({bpA.Mx:F1},{bpA.My:F1},{bpA.Mz:F1}) [A={s1.scA:F2},B={s1.scB:F2}], Site B=({bpB.Mx:F1},{bpB.My:F1},{bpB.Mz:F1}) [A={s0.scA:F2},B={s0.scB:F2}]");
+                }
+                else
+                {
+                    bpB = bombPlants[0];
+                    bpA = bombPlants[1];
+                }
+            }
+            else
+            {
+                bpB = bombPlants.Count > 0 ? bombPlants[0] : findWalkableNear(WX * 0.35f, WZ * 0.25f);
+                bpA = findWalkableNear(WX * 0.35f, WZ * 0.75f);
+            }
             int bPickX = (int)Math.Round(mesher.MxToWx(atkAnchor.Mx - 1.5f)), bPickY = (int)Math.Round(mesher.MzToWy(atkAnchor.Mz)), bPickZ = (int)Math.Round(mesher.MyToWz(atkAnchor.My));
             int sAX = (int)Math.Round(mesher.MxToWx(bpA.Mx + 0.5f)), sAY = (int)Math.Round(mesher.MzToWy(bpA.Mz + 0.5f)), sAZ = (int)Math.Round(mesher.MyToWz(bpA.My));
             int sBX = (int)Math.Round(mesher.MxToWx(bpB.Mx + 0.5f)), sBY = (int)Math.Round(mesher.MzToWy(bpB.Mz + 0.5f)), sBZ = (int)Math.Round(mesher.MyToWz(bpB.My));
@@ -1131,7 +1226,7 @@ namespace Mc2Iw4x.Iw4x
             return baseVal;
         }
 
-        private static void ParseCommandBlocks(MinecraftWorldVolume vol, WorldMesher mesher,
+        private static void ParseCommandBlocks(MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh,
             out List<CmdLevZone> levZones, out List<CmdDmgZone> dmgZones,
             out List<CmdParticleDef> particles, out List<CmdPlaySoundDef> playSounds)
         {
@@ -1141,10 +1236,65 @@ namespace Mc2Iw4x.Iw4x
             playSounds = new List<CmdPlaySoundDef>();
             if (vol?.CommandBlocks == null || vol.CommandBlocks.Count == 0) return;
 
+            var linkedImpulseHeads = new HashSet<int>();
+            if (mesh?.DynSubmodels != null)
+                foreach (var dm in mesh.DynSubmodels)
+                    if (dm.LinkedCmdHeadKeys != null)
+                        foreach (int hk in dm.LinkedCmdHeadKeys)
+                            linkedImpulseHeads.Add(hk);
+
+            // Trace command block chains using Facing:
+            // - repeating_command_block (+ trailing chain_command_blocks) => always running (20Hz loop)
+            // - command_block (impulse, + trailing chain_command_blocks) => one-shot ONLY when linked to a button/pressure plate
+            var repeatingChainKeys = new HashSet<int>();
+            var impulseChainHead = new Dictionary<int, int>();
+            int WX = vol.WX, WY = vol.WY, WZ = vol.WZ;
+            var world = vol.Blocks;
+            Func<int, int, int, bool> inB = (ix, iy, iz) => ix >= 0 && ix < WX && iy >= 0 && iy < WY && iz >= 0 && iz < WZ;
+            Action<int, int, int, string, Action<int, int, int>> stepDir = (cx, cy, cz, fc, cbPos) =>
+            {
+                if (fc == "up") cbPos(cx, cy + 1, cz);
+                else if (fc == "down") cbPos(cx, cy - 1, cz);
+                else if (fc == "east") cbPos(cx + 1, cy, cz);
+                else if (fc == "west") cbPos(cx - 1, cy, cz);
+                else if (fc == "north") cbPos(cx, cy, cz - 1);
+                else cbPos(cx, cy, cz + 1);
+            };
+            for (int x = 0; x < WX; x++)
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                    {
+                        string bn = world[x, y, z].Name;
+                        bool isRep = bn == "minecraft:repeating_command_block";
+                        bool isImp = bn == "minecraft:command_block";
+                        if (!isRep && !isImp) continue;
+                        int headKey = vol.BlockKey(x, y, z);
+                        int cx = x, cy = y, cz = z;
+                        var seen = new HashSet<int>();
+                        for (int step = 0; step < 32 && inB(cx, cy, cz); step++)
+                        {
+                            int ck = vol.BlockKey(cx, cy, cz);
+                            if (!seen.Add(ck)) break;
+                            string curName = world[cx, cy, cz].Name;
+                            if (step > 0 && curName != "minecraft:chain_command_block") break;
+                            if (isRep) repeatingChainKeys.Add(ck);
+                            else if (!impulseChainHead.ContainsKey(ck)) impulseChainHead[ck] = headKey;
+                            int nx = cx, ny = cy, nz = cz;
+                            stepDir(cx, cy, cz, world[cx, cy, cz].Facing ?? "up", (a, b, c) => { nx = a; ny = b; nz = c; });
+                            cx = nx; cy = ny; cz = nz;
+                        }
+                    }
+
             foreach (var cb in vol.CommandBlocks)
             {
                 string cmd = cb.Command.Trim();
                 if (cmd.StartsWith("/")) cmd = cmd.Substring(1).Trim();
+                int cbKey = vol.BlockKey(cb.Mx, cb.My, cb.Mz);
+                bool isRepeating = repeatingChainKeys.Contains(cbKey);
+                int triggerHeadKey = -1;
+                bool isLinkedImpulse = !isRepeating && impulseChainHead.TryGetValue(cbKey, out triggerHeadKey) && linkedImpulseHeads.Contains(triggerHeadKey);
+                if (!isRepeating && !isLinkedImpulse) continue;
+
                 float ax = cb.Mx, ay = cb.My, az = cb.Mz;
 
                 // Apply any 'positioned ~ox ~oy ~oz' offsets in execute chains
@@ -1155,9 +1305,9 @@ namespace Mc2Iw4x.Iw4x
                     az = ParseRelCoord(pm.Groups[3].Value, az);
                 }
 
-                // 1. /effect give ... levitation [duration] [amplifier]
+                // 1. /effect give ... levitation [duration] [amplifier] (repeating only)
                 var mLev = Regex.Match(cmd, @"\beffect\s+give\s+\S+\s+(?:minecraft:)?levitation(?:\s+(\d+))?(?:\s+(\d+))?", RegexOptions.IgnoreCase);
-                if (mLev.Success)
+                if (isRepeating && mLev.Success)
                 {
                     int durSec = mLev.Groups[1].Success ? Math.Max(1, int.Parse(mLev.Groups[1].Value)) : 1;
                     int amp = mLev.Groups[2].Success ? int.Parse(mLev.Groups[2].Value) : 4;
@@ -1187,9 +1337,9 @@ namespace Mc2Iw4x.Iw4x
                     continue;
                 }
 
-                // 2. /damage ... <amount> with [dx=,dy=,dz=] selector (e.g. acid pools, void kill floor)
+                // 2. /damage ... <amount> with [dx=,dy=,dz=] selector (repeating only)
                 var mDmg = Regex.Match(cmd, @"\bdamage\s+\S+\s+([0-9.]+)", RegexOptions.IgnoreCase);
-                if (mDmg.Success)
+                if (isRepeating && mDmg.Success)
                 {
                     var mSel = Regex.Match(cmd, @"\[([^\]]+)\]");
                     if (mSel.Success)
@@ -1217,13 +1367,16 @@ namespace Mc2Iw4x.Iw4x
                     continue;
                 }
 
-                // 3. /particle <id> ... (custom authentic Minecraft particle FX)
-                if (particles.Count < 40 && MinecraftParticleFxBuilder.TryParseParticleCommand(cmd, ax, ay, az, vol, mesher, out var pDef))
+                // 3. /particle <id> ... (20Hz repeating loop OR button-triggered one-shot burst)
+                if (particles.Count < 60 && MinecraftParticleFxBuilder.TryParseParticleCommand(cmd, ax, ay, az, vol, mesher, out var pDef))
                 {
+                    pDef.IsOneShot = isLinkedImpulse;
+                    pDef.TriggerHeadKey = isLinkedImpulse ? triggerHeadKey : -1;
                     bool dup = false;
                     foreach (var ex in particles)
                     {
-                        if (ex.ParticleType == pDef.ParticleType && ex.R1 == pDef.R1 && ex.G1 == pDef.G1 && ex.B1 == pDef.B1 &&
+                        if (ex.IsOneShot == pDef.IsOneShot && ex.TriggerHeadKey == pDef.TriggerHeadKey &&
+                            ex.ParticleType == pDef.ParticleType && ex.R1 == pDef.R1 && ex.G1 == pDef.G1 && ex.B1 == pDef.B1 &&
                             (ex.Pos - pDef.Pos).Length() < 48f)
                         { dup = true; break; }
                     }
@@ -1231,13 +1384,16 @@ namespace Mc2Iw4x.Iw4x
                     continue;
                 }
 
-                // 4. /playsound <sound> <source> <targets> <x> <y> <z> [vol] [pitch] (20Hz repeating loop!)
-                if (playSounds.Count < 14 && MinecraftSoundBuilder.TryParsePlaySoundCommand(cmd, ax, ay, az, vol, mesher, out var sDef))
+                // 4. /playsound <sound> <source> <targets> [<x> <y> <z> [vol] [pitch]] (20Hz repeating loop OR button-triggered one-shot)
+                if (playSounds.Count < 24 && MinecraftSoundBuilder.TryParsePlaySoundCommand(cmd, ax, ay, az, vol, mesher, out var sDef))
                 {
+                    sDef.IsOneShot = isLinkedImpulse;
+                    sDef.TriggerHeadKey = isLinkedImpulse ? triggerHeadKey : -1;
                     bool dup = false;
                     foreach (var ex in playSounds)
                     {
-                        if (ex.SoundId == sDef.SoundId && Math.Abs(ex.Pitch - sDef.Pitch) < 0.05f &&
+                        if (ex.IsOneShot == sDef.IsOneShot && ex.TriggerHeadKey == sDef.TriggerHeadKey &&
+                            ex.SoundId == sDef.SoundId && Math.Abs(ex.Pitch - sDef.Pitch) < 0.05f &&
                             (ex.Pos - sDef.Pos).Length() < 72f)
                         { dup = true; break; }
                     }
@@ -1246,7 +1402,7 @@ namespace Mc2Iw4x.Iw4x
             }
         }
 
-        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleDef> cmdParticles)
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleDef> cmdParticles, List<CmdPlaySoundDef> cmdSounds)
         {
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
@@ -1556,12 +1712,36 @@ namespace Mc2Iw4x.Iw4x
                     lavaFunc.AppendLine("        tgts = [];");
                     foreach (int ti in dm.LinkedTargetIndices)
                         lavaFunc.AppendLine($"        if ( isDefined( movers[{ti}] ) ) tgts[tgts.size] = movers[{ti}];");
-                    lavaFunc.AppendLine("        if ( tgts.size > 0 )");
+                    lavaFunc.AppendLine("        fxList = [];");
+                    if (cmdParticles != null && dm.LinkedCmdHeadKeys != null && dm.LinkedCmdHeadKeys.Count > 0)
+                    {
+                        foreach (var cp in cmdParticles)
+                        {
+                            if (!cp.IsOneShot || string.IsNullOrEmpty(cp.FxKey)) continue;
+                            if (!dm.LinkedCmdHeadKeys.Contains(cp.TriggerHeadKey)) continue;
+                            lavaFunc.AppendLine(string.Format(Inv,
+                                "        f = spawnStruct(); f.key = \"{0}\"; f.pos = ({1:F1}, {2:F1}, {3:F1}); fxList[fxList.size] = f;",
+                                cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
+                        }
+                    }
+                    lavaFunc.AppendLine("        sndList = [];");
+                    if (cmdSounds != null && dm.LinkedCmdHeadKeys != null && dm.LinkedCmdHeadKeys.Count > 0)
+                    {
+                        foreach (var cs in cmdSounds)
+                        {
+                            if (!cs.IsOneShot || string.IsNullOrEmpty(cs.Alias)) continue;
+                            if (!dm.LinkedCmdHeadKeys.Contains(cs.TriggerHeadKey)) continue;
+                            lavaFunc.AppendLine(string.Format(Inv,
+                                "        s = spawnStruct(); s.alias = \"{0}\"; s.org = spawn( \"script_origin\", ({1:F1}, {2:F1}, {3:F1}) ); sndList[sndList.size] = s;",
+                                cs.Alias, cs.Pos.X, cs.Pos.Y, cs.Pos.Z));
+                        }
+                    }
+                    lavaFunc.AppendLine("        if ( tgts.size > 0 || fxList.size > 0 || sndList.size > 0 )");
                     if (dm.Kind == "button")
-                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstoneButtonThink( t, tgts, ({0:F2}, {1:F2}, {2:F2}), {3:F2}, {4} );",
+                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstoneButtonThink( t, tgts, fxList, sndList, ({0:F2}, {1:F2}, {2:F2}), {3:F2}, {4} );",
                             dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z, dm.HoldSeconds, hasRsSndStr));
                     else
-                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstonePlateThink( t, tgts, ({0:F2}, {1:F2}, {2:F2}), ({3:F1}, {4:F1}, {5:F1}), ({6:F1}, {7:F1}, {8:F1}), {9:F2}, {10} );",
+                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstonePlateThink( t, tgts, fxList, sndList, ({0:F2}, {1:F2}, {2:F2}), ({3:F1}, {4:F1}, {5:F1}), ({6:F1}, {7:F1}, {8:F1}), {9:F2}, {10} );",
                             dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z,
                             dm.PlateMin.X, dm.PlateMin.Y, dm.PlateMin.Z,
                             dm.PlateMax.X, dm.PlateMax.Y, dm.PlateMax.Z,
@@ -1584,7 +1764,7 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
                 lavaFunc.AppendLine();
-                lavaFunc.AppendLine("mcRedstoneButtonThink( btn, targets, openMove, holdSec, hasSnd )");
+                lavaFunc.AppendLine("mcRedstoneButtonThink( btn, targets, fxList, sndList, openMove, holdSec, hasSnd )");
                 lavaFunc.AppendLine("{");
                 lavaFunc.AppendLine("    closedPos = btn.origin;");
                 lavaFunc.AppendLine("    pressedPos = closedPos + openMove;");
@@ -1595,6 +1775,10 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("        btn waittill( \"mc_btn_hit\" );");
                 lavaFunc.AppendLine("        btn moveTo( pressedPos, 0.08 );");
                 lavaFunc.AppendLine("        if ( hasSnd ) btn playSound( \"mc_rs_btn_on\" );");
+                lavaFunc.AppendLine("        for ( i = 0; i < fxList.size; i++ )");
+                lavaFunc.AppendLine("            playFX( level._effect[ fxList[i].key ], fxList[i].pos, (0, 0, 1) );");
+                lavaFunc.AppendLine("        for ( i = 0; i < sndList.size; i++ )");
+                lavaFunc.AppendLine("            sndList[i].org playSound( sndList[i].alias );");
                 lavaFunc.AppendLine("        for ( i = 0; i < targets.size; i++ )");
                 lavaFunc.AppendLine("        {");
                 lavaFunc.AppendLine("            targets[i].mcRefCount++;");
@@ -1613,7 +1797,7 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
                 lavaFunc.AppendLine();
-                lavaFunc.AppendLine("mcRedstonePlateThink( plt, targets, openMove, mn, mx, holdSec, hasSnd )");
+                lavaFunc.AppendLine("mcRedstonePlateThink( plt, targets, fxList, sndList, openMove, mn, mx, holdSec, hasSnd )");
                 lavaFunc.AppendLine("{");
                 lavaFunc.AppendLine("    plt notSolid();");
                 lavaFunc.AppendLine("    upPos = plt.origin;");
@@ -1647,6 +1831,10 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("                pressed = true;");
                 lavaFunc.AppendLine("                plt moveTo( downPos, 0.06 );");
                 lavaFunc.AppendLine("                if ( hasSnd ) plt playSound( \"mc_rs_btn_on\" );");
+                lavaFunc.AppendLine("                for ( i = 0; i < fxList.size; i++ )");
+                lavaFunc.AppendLine("                    playFX( level._effect[ fxList[i].key ], fxList[i].pos, (0, 0, 1) );");
+                lavaFunc.AppendLine("                for ( i = 0; i < sndList.size; i++ )");
+                lavaFunc.AppendLine("                    sndList[i].org playSound( sndList[i].alias );");
                 lavaFunc.AppendLine("                for ( i = 0; i < targets.size; i++ )");
                 lavaFunc.AppendLine("                {");
                 lavaFunc.AppendLine("                    targets[i].mcRefCount++;");
@@ -1785,12 +1973,17 @@ namespace Mc2Iw4x.Iw4x
                         fxLoad.AppendLine($"    level._effect[\"{cp.FxKey}\"] = loadfx(\"{cp.FxPath}\");");
                         csvFxSet.Add(cp.FxPath);
                     }
-                    fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
+                    if (!cp.IsOneShot)
+                        fxBody.AppendLine(string.Format(Inv, "    fx = spawnFX( level._effect[\"{0}\"], ({1:F1}, {2:F1}, {3:F1}), (0, 0, 1) ); triggerFX( fx );", cp.FxKey, cp.Pos.X, cp.Pos.Y, cp.Pos.Z));
                 }
             }
-            string fxGsc = (fxBody.Length > 0)
-                ? "main()\n{\n" + fxLoad + "    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + fxBody + "}\n"
-                : "main()\n{\n}\n";
+            string fxGsc;
+            if (fxBody.Length > 0)
+                fxGsc = "main()\n{\n" + fxLoad + "    thread startWeatherAmbient();\n}\n\nstartWeatherAmbient()\n{\n    wait 0.5;\n" + fxBody + "}\n";
+            else if (fxLoad.Length > 0)
+                fxGsc = "main()\n{\n" + fxLoad + "}\n";
+            else
+                fxGsc = "main()\n{\n}\n";
 
             string artGsc = cfg.EnableFog
                 ? string.Format(Inv, "main()\n{{\n    level.tweakfile = true;\n    setExpFog({0}, {1}, {2:F2}, {3:F2}, {4:F2}, {5:F2}, 0);\n}}\n", cfg.FogStart, cfg.FogHalfDist, cfg.FogR, cfg.FogG, cfg.FogB, cfg.FogMaxOpacity)

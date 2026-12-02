@@ -116,6 +116,9 @@ namespace Mc2Iw4x.Models
     {
         public int Mx, My, Mz;
         public string Command;
+        public string BlockType = "impulse"; // "repeating", "chain", "impulse"
+        public string Facing = "up";
+        public bool Auto;
     }
 
     public sealed class SignData
@@ -177,6 +180,7 @@ namespace Mc2Iw4x.Models
         public Vec3 ClosedMin, ClosedMax;
         public Vec3 OpenMin, OpenMax;
         public List<int> LinkedTargetIndices = new List<int>();
+        public List<int> LinkedCmdHeadKeys = new List<int>();
         public List<SurfAcc> Surfaces = new List<SurfAcc>();
         public List<ColBox> ColBoxes = new List<ColBox>();
         public Bounds LocalBounds;
