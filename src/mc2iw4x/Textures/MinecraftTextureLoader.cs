@@ -90,6 +90,15 @@ namespace Mc2Iw4x.Textures
                         key = "mob_creeper_sheet";
                     else if (entry.FullName.Equals("assets/minecraft/textures/entity/piglin/piglin.png", StringComparison.OrdinalIgnoreCase))
                         key = "mob_piglin_sheet";
+                    else if (entry.FullName.Equals("assets/minecraft/textures/entity/armorstand/armorstand.png", StringComparison.OrdinalIgnoreCase) ||
+                             entry.FullName.Equals("assets/minecraft/textures/entity/armorstand/wood.png", StringComparison.OrdinalIgnoreCase))
+                        key = "armorstand_sheet";
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/equipment/humanoid/", StringComparison.OrdinalIgnoreCase))
+                        key = "armor_h_" + Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/entity/equipment/humanoid_leggings/", StringComparison.OrdinalIgnoreCase))
+                        key = "armor_l_" + Path.GetFileNameWithoutExtension(entry.Name);
+                    else if (entry.FullName.StartsWith("assets/minecraft/textures/models/armor/", StringComparison.OrdinalIgnoreCase))
+                        key = "armor_old_" + Path.GetFileNameWithoutExtension(entry.Name);
                     else if (entry.FullName.Equals("assets/minecraft/textures/entity/player/wide/steve.png", StringComparison.OrdinalIgnoreCase))
                         key = "mob_steve_sheet";
 

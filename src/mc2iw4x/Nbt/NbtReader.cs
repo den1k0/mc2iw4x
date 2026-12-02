@@ -350,92 +350,192 @@ namespace Mc2Iw4x.Nbt
                         float ex = ox + (float)Convert.ToDouble(pos[0]);
                         float ey = oy + (float)Convert.ToDouble(pos[1]);
                         float ez = oz + (float)Convert.ToDouble(pos[2]);
-
-                        if (nbt.ContainsKey("Tags") && nbt["Tags"] is List<object> tagList)
-                        {
-                            foreach (var t in tagList)
-                                vol.Markers.Add(new NbtMarker { Mx = ex, My = ey, Mz = ez, Tag = t.ToString() });
-                        }
-
-                        string eid = nbt.ContainsKey("id") ? nbt["id"].ToString() : "";
-                        if (eid == "minecraft:block_display" && nbt.ContainsKey("block_state"))
-                        {
-                            BlockState bstate;
-                            if (nbt["block_state"] is Dictionary<string, object> bsDict)
-                                bstate = ParseBlockState(bsDict);
-                            else if (nbt["block_state"] is string bsStr)
-                                bstate = ParseBlockState(new Dictionary<string, object> { ["id"] = bsStr });
-                            else
-                                bstate = new BlockState { Name = "minecraft:air" };
-
-                            var bde = new BlockDisplayEntity { X = ex, Y = ey, Z = ez, State = bstate };
-                            ReadDisplayTransform(nbt, ref bde.Yaw, ref bde.Pitch, ref bde.Tx, ref bde.Ty, ref bde.Tz,
-                                ref bde.Sx, ref bde.Sy, ref bde.Sz, ref bde.LeftRot, ref bde.RightRot, ref bde.Matrix16);
-                            if (!string.IsNullOrEmpty(bde.State.Name) && bde.State.Name != "minecraft:air")
-                                vol.BlockDisplays.Add(bde);
-                        }
-                        else if (eid == "minecraft:item_display" && nbt.ContainsKey("item"))
-                        {
-                            string itemId = null;
-                            if (nbt["item"] is Dictionary<string, object> itemDict)
-                                itemId = itemDict.ContainsKey("id") ? itemDict["id"].ToString() : null;
-                            else if (nbt["item"] is string itemStr)
-                                itemId = itemStr;
-                            if (!string.IsNullOrEmpty(itemId) && itemId != "minecraft:air")
-                            {
-                                var ide = new ItemDisplayEntity
-                                {
-                                    X = ex, Y = ey, Z = ez,
-                                    ItemId = itemId,
-                                    DisplayMode = nbt.ContainsKey("item_display") ? nbt["item_display"].ToString() : "none",
-                                    Billboard = nbt.ContainsKey("billboard") ? nbt["billboard"].ToString() : "fixed"
-                                };
-                                ReadDisplayTransform(nbt, ref ide.Yaw, ref ide.Pitch, ref ide.Tx, ref ide.Ty, ref ide.Tz,
-                                    ref ide.Sx, ref ide.Sy, ref ide.Sz, ref ide.LeftRot, ref ide.RightRot, ref ide.Matrix16);
-                                vol.ItemDisplays.Add(ide);
-                            }
-                        }
-                        else if (eid == "minecraft:text_display" && nbt.ContainsKey("text"))
-                        {
-                            var tde = new TextDisplayEntity
-                            {
-                                X = ex, Y = ey, Z = ez,
-                                Alignment = nbt.ContainsKey("alignment") ? nbt["alignment"].ToString() : "center",
-                                Billboard = nbt.ContainsKey("billboard") ? nbt["billboard"].ToString() : "fixed",
-                                LineWidth = nbt.ContainsKey("line_width") ? Math.Max(20, Convert.ToInt32(nbt["line_width"])) : 200,
-                                Shadow = nbt.ContainsKey("shadow") && Convert.ToInt32(nbt["shadow"]) != 0
-                            };
-                            bool defBg = nbt.ContainsKey("default_background") && Convert.ToInt32(nbt["default_background"]) != 0;
-                            if (!defBg && nbt.ContainsKey("background"))
-                                tde.BackgroundArgb = Convert.ToInt32(nbt["background"]);
-                            if (nbt.ContainsKey("text_opacity"))
-                            {
-                                int op = Convert.ToInt32(nbt["text_opacity"]);
-                                if (op < 0) op += 256;
-                                tde.TextOpacity = (byte)Math.Max(16, Math.Min(255, op == 0 ? 255 : op));
-                            }
-                            ParseTextComponent(nbt["text"], tde);
-                            ReadDisplayTransform(nbt, ref tde.Yaw, ref tde.Pitch, ref tde.Tx, ref tde.Ty, ref tde.Tz,
-                                ref tde.Sx, ref tde.Sy, ref tde.Sz, ref tde.LeftRot, ref tde.RightRot, ref tde.Matrix16);
-                            if (!string.IsNullOrWhiteSpace(tde.Text))
-                                vol.TextDisplays.Add(tde);
-                        }
-                        else if (eid == "minecraft:painting")
-                        {
-                            string variant = nbt.ContainsKey("variant") ? nbt["variant"].ToString()
-                                : (nbt.ContainsKey("Motive") ? nbt["Motive"].ToString() : "kebab");
-                            if (variant.StartsWith("minecraft:")) variant = variant.Substring(10);
-                            int facing = 0;
-                            if (nbt.ContainsKey("facing")) facing = Convert.ToInt32(nbt["facing"]);
-                            else if (nbt.ContainsKey("Facing")) facing = Convert.ToInt32(nbt["Facing"]);
-                            vol.Paintings.Add(new PaintingEntity { X = ex, Y = ey, Z = ez, Variant = variant, Facing = facing });
-                        }
+                        ParseEntityCompound(nbt, ex, ey, ez, vol, 0);
                     }
                 }
             }
 
-            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.ItemDisplays.Count} item_displays, {vol.TextDisplays.Count} text_displays, {vol.Paintings.Count} paintings, {vol.CommandBlocks.Count} cmd_blocks, {vol.Markers.Count} markers)");
+            log?.Invoke($"Assembled world volume: {wx} x {wy} x {wz} ({vol.SignDataMap.Count} signs, {vol.BannerDataMap.Count} banners, {vol.BlockDisplays.Count} block_displays, {vol.ItemDisplays.Count} item_displays, {vol.TextDisplays.Count} text_displays, {vol.ArmorStands.Count} armor_stands, {vol.Paintings.Count} paintings, {vol.CommandBlocks.Count} cmd_blocks, {vol.Markers.Count} markers)");
             return vol;
+        }
+
+        private static ArmorItemInfo ParseArmorItem(object obj)
+        {
+            if (!(obj is Dictionary<string, object> d) || !d.ContainsKey("id")) return null;
+            string id = d["id"]?.ToString();
+            if (string.IsNullOrEmpty(id) || id == "minecraft:air") return null;
+            int? dye = null;
+            if (d.ContainsKey("components") && d["components"] is Dictionary<string, object> comp)
+            {
+                if (comp.TryGetValue("minecraft:dyed_color", out var dc))
+                {
+                    if (dc is Dictionary<string, object> dcd && dcd.TryGetValue("rgb", out var rgb))
+                        dye = Convert.ToInt32(rgb) & 0xFFFFFF;
+                    else if (dc != null)
+                        dye = Convert.ToInt32(dc) & 0xFFFFFF;
+                }
+            }
+            else if (d.ContainsKey("tag") && d["tag"] is Dictionary<string, object> tag &&
+                     tag.TryGetValue("display", out var dispObj) && dispObj is Dictionary<string, object> disp &&
+                     disp.TryGetValue("color", out var colObj))
+            {
+                dye = Convert.ToInt32(colObj) & 0xFFFFFF;
+            }
+            return new ArmorItemInfo { Id = id, DyedColor = dye };
+        }
+
+        private static void ReadPoseVec(Dictionary<string, object> pose, string key, ref float[] dst)
+        {
+            if (pose.TryGetValue(key, out var v) && v is List<object> list && list.Count >= 3)
+                dst = new[] { (float)Convert.ToDouble(list[0]), (float)Convert.ToDouble(list[1]), (float)Convert.ToDouble(list[2]) };
+        }
+
+        private static void ParseEntityCompound(Dictionary<string, object> nbt, float ex, float ey, float ez, MinecraftWorldVolume vol, int depth)
+        {
+            if (nbt == null || nbt.Count == 0 || depth > 8) return;
+
+            if (nbt.ContainsKey("Tags") && nbt["Tags"] is List<object> tagList)
+            {
+                foreach (var t in tagList)
+                    vol.Markers.Add(new NbtMarker { Mx = ex, My = ey, Mz = ez, Tag = t.ToString() });
+            }
+
+            string eid = nbt.ContainsKey("id") ? nbt["id"].ToString() : "";
+            if (eid == "minecraft:block_display" && nbt.ContainsKey("block_state"))
+            {
+                BlockState bstate;
+                if (nbt["block_state"] is Dictionary<string, object> bsDict)
+                    bstate = ParseBlockState(bsDict);
+                else if (nbt["block_state"] is string bsStr)
+                    bstate = ParseBlockState(new Dictionary<string, object> { ["id"] = bsStr });
+                else
+                    bstate = new BlockState { Name = "minecraft:air" };
+
+                var bde = new BlockDisplayEntity { X = ex, Y = ey, Z = ez, State = bstate };
+                ReadDisplayTransform(nbt, ref bde.Yaw, ref bde.Pitch, ref bde.Tx, ref bde.Ty, ref bde.Tz,
+                    ref bde.Sx, ref bde.Sy, ref bde.Sz, ref bde.LeftRot, ref bde.RightRot, ref bde.Matrix16);
+                if (!string.IsNullOrEmpty(bde.State.Name) && bde.State.Name != "minecraft:air")
+                    vol.BlockDisplays.Add(bde);
+            }
+            else if (eid == "minecraft:item_display" && nbt.ContainsKey("item"))
+            {
+                string itemId = null;
+                if (nbt["item"] is Dictionary<string, object> itemDict)
+                    itemId = itemDict.ContainsKey("id") ? itemDict["id"].ToString() : null;
+                else if (nbt["item"] is string itemStr)
+                    itemId = itemStr;
+                if (!string.IsNullOrEmpty(itemId) && itemId != "minecraft:air")
+                {
+                    var ide = new ItemDisplayEntity
+                    {
+                        X = ex, Y = ey, Z = ez,
+                        ItemId = itemId,
+                        DisplayMode = nbt.ContainsKey("item_display") ? nbt["item_display"].ToString() : "none",
+                        Billboard = nbt.ContainsKey("billboard") ? nbt["billboard"].ToString() : "fixed"
+                    };
+                    ReadDisplayTransform(nbt, ref ide.Yaw, ref ide.Pitch, ref ide.Tx, ref ide.Ty, ref ide.Tz,
+                        ref ide.Sx, ref ide.Sy, ref ide.Sz, ref ide.LeftRot, ref ide.RightRot, ref ide.Matrix16);
+                    vol.ItemDisplays.Add(ide);
+                }
+            }
+            else if (eid == "minecraft:text_display" && nbt.ContainsKey("text"))
+            {
+                var tde = new TextDisplayEntity
+                {
+                    X = ex, Y = ey, Z = ez,
+                    Alignment = nbt.ContainsKey("alignment") ? nbt["alignment"].ToString() : "center",
+                    Billboard = nbt.ContainsKey("billboard") ? nbt["billboard"].ToString() : "fixed",
+                    LineWidth = nbt.ContainsKey("line_width") ? Math.Max(20, Convert.ToInt32(nbt["line_width"])) : 200,
+                    Shadow = nbt.ContainsKey("shadow") && Convert.ToInt32(nbt["shadow"]) != 0
+                };
+                bool defBg = nbt.ContainsKey("default_background") && Convert.ToInt32(nbt["default_background"]) != 0;
+                if (!defBg && nbt.ContainsKey("background"))
+                    tde.BackgroundArgb = Convert.ToInt32(nbt["background"]);
+                if (nbt.ContainsKey("text_opacity"))
+                {
+                    int op = Convert.ToInt32(nbt["text_opacity"]);
+                    if (op < 0) op += 256;
+                    tde.TextOpacity = (byte)Math.Max(16, Math.Min(255, op == 0 ? 255 : op));
+                }
+                ParseTextComponent(nbt["text"], tde);
+                ReadDisplayTransform(nbt, ref tde.Yaw, ref tde.Pitch, ref tde.Tx, ref tde.Ty, ref tde.Tz,
+                    ref tde.Sx, ref tde.Sy, ref tde.Sz, ref tde.LeftRot, ref tde.RightRot, ref tde.Matrix16);
+                if (!string.IsNullOrWhiteSpace(tde.Text))
+                    vol.TextDisplays.Add(tde);
+            }
+            else if (eid == "minecraft:armor_stand")
+            {
+                var astd = new ArmorStandEntity
+                {
+                    X = ex, Y = ey, Z = ez,
+                    Small = nbt.ContainsKey("Small") && Convert.ToInt32(nbt["Small"]) != 0,
+                    ShowArms = nbt.ContainsKey("ShowArms") && Convert.ToInt32(nbt["ShowArms"]) != 0,
+                    NoBasePlate = nbt.ContainsKey("NoBasePlate") && Convert.ToInt32(nbt["NoBasePlate"]) != 0,
+                    Invisible = nbt.ContainsKey("Invisible") && Convert.ToInt32(nbt["Invisible"]) != 0
+                };
+                if (nbt.ContainsKey("Rotation") && nbt["Rotation"] is List<object> rList && rList.Count >= 1)
+                    astd.Yaw = (float)Convert.ToDouble(rList[0]);
+                if (nbt.ContainsKey("Pose") && nbt["Pose"] is Dictionary<string, object> pose)
+                {
+                    ReadPoseVec(pose, "Head", ref astd.HeadPose);
+                    ReadPoseVec(pose, "Body", ref astd.BodyPose);
+                    ReadPoseVec(pose, "LeftArm", ref astd.LeftArmPose);
+                    ReadPoseVec(pose, "RightArm", ref astd.RightArmPose);
+                    ReadPoseVec(pose, "LeftLeg", ref astd.LeftLegPose);
+                    ReadPoseVec(pose, "RightLeg", ref astd.RightLegPose);
+                }
+                if (nbt.ContainsKey("equipment") && nbt["equipment"] is Dictionary<string, object> eq)
+                {
+                    if (eq.TryGetValue("head", out var eh)) astd.Head = ParseArmorItem(eh);
+                    if (eq.TryGetValue("chest", out var ec)) astd.Chest = ParseArmorItem(ec);
+                    if (eq.TryGetValue("legs", out var el)) astd.Legs = ParseArmorItem(el);
+                    if (eq.TryGetValue("feet", out var ef)) astd.Feet = ParseArmorItem(ef);
+                }
+                else if (nbt.ContainsKey("ArmorItems") && nbt["ArmorItems"] is List<object> ai && ai.Count >= 4)
+                {
+                    astd.Feet = ParseArmorItem(ai[0]);
+                    astd.Legs = ParseArmorItem(ai[1]);
+                    astd.Chest = ParseArmorItem(ai[2]);
+                    astd.Head = ParseArmorItem(ai[3]);
+                }
+                vol.ArmorStands.Add(astd);
+            }
+            else if (eid == "minecraft:painting")
+            {
+                string variant = nbt.ContainsKey("variant") ? nbt["variant"].ToString()
+                    : (nbt.ContainsKey("Motive") ? nbt["Motive"].ToString() : "kebab");
+                if (variant.StartsWith("minecraft:")) variant = variant.Substring(10);
+                int facing = 0;
+                if (nbt.ContainsKey("facing")) facing = Convert.ToInt32(nbt["facing"]);
+                else if (nbt.ContainsKey("Facing")) facing = Convert.ToInt32(nbt["Facing"]);
+                vol.Paintings.Add(new PaintingEntity { X = ex, Y = ey, Z = ez, Variant = variant, Facing = facing });
+            }
+
+            // Recursively parse Passengers (e.g., BDStudio multi-part block_display / item_display models!)
+            if (nbt.ContainsKey("Passengers") && nbt["Passengers"] is List<object> paxList)
+            {
+                double pwx = 0, pwy = 0, pwz = 0;
+                bool hasParentPos = nbt.ContainsKey("Pos") && nbt["Pos"] is List<object> pp && pp.Count >= 3;
+                if (hasParentPos)
+                {
+                    var ppList = (List<object>)nbt["Pos"];
+                    pwx = Convert.ToDouble(ppList[0]);
+                    pwy = Convert.ToDouble(ppList[1]);
+                    pwz = Convert.ToDouble(ppList[2]);
+                }
+                foreach (var po in paxList)
+                {
+                    if (!(po is Dictionary<string, object> pnbt)) continue;
+                    float cx = ex, cy = ey, cz = ez;
+                    if (hasParentPos && pnbt.ContainsKey("Pos") && pnbt["Pos"] is List<object> cp && cp.Count >= 3)
+                    {
+                        cx = ex + (float)(Convert.ToDouble(cp[0]) - pwx);
+                        cy = ey + (float)(Convert.ToDouble(cp[1]) - pwy);
+                        cz = ez + (float)(Convert.ToDouble(cp[2]) - pwz);
+                    }
+                    ParseEntityCompound(pnbt, cx, cy, cz, vol, depth + 1);
+                }
+            }
         }
 
         private static void ReadDisplayTransform(Dictionary<string, object> nbt,

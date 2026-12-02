@@ -105,6 +105,29 @@ namespace Mc2Iw4x.Models
         public string[] Sherds = new string[4];
     }
 
+    public sealed class ArmorItemInfo
+    {
+        public string Id;
+        public int? DyedColor; // RGB int from minecraft:dyed_color (leather armor)
+    }
+
+    public sealed class ArmorStandEntity
+    {
+        public float X, Y, Z;
+        public float Yaw;
+        public bool Small;
+        public bool ShowArms;
+        public bool NoBasePlate;
+        public bool Invisible;
+        public ArmorItemInfo Head, Chest, Legs, Feet;
+        public float[] HeadPose = new float[] { 0f, 0f, 0f };
+        public float[] BodyPose = new float[] { 0f, 0f, 0f };
+        public float[] LeftArmPose = new float[] { -10f, 0f, -10f };
+        public float[] RightArmPose = new float[] { -15f, 0f, 10f };
+        public float[] LeftLegPose = new float[] { -1f, 0f, -1f };
+        public float[] RightLegPose = new float[] { 1f, 0f, 1f };
+    }
+
     public sealed class PaintingEntity
     {
         public float X, Y, Z;
@@ -168,13 +191,18 @@ namespace Mc2Iw4x.Models
     public sealed class DynamicSubmodel
     {
         public string TargetName;
-        public string Kind; // "door", "trapdoor", "button", "plate"
+        public string Kind; // "door", "trapdoor", "button", "plate", "piston_head", "piston_shaft", "piston_block", "setblock"
         public Vec3 Origin;
         public Vec3 OpenAngles; // (pitch, yaw, roll) target when open; closed is (0,0,0)
-        public Vec3 OpenMove;   // World offset delta when pressed (buttons/plates)
+        public Vec3 OpenMove;   // World offset delta when pressed (buttons/plates) or extended (pistons)
         public bool InitiallyOpen;
         public bool IsIron;
+        public bool IsSticky;
         public bool KeepSolidWhenOpen;
+        public bool InitiallyVisible = true;
+        public int PairedShaftIdx = -1;     // For piston_head: index of paired piston_shaft submodel
+        public int SetBlockGroupKey = -1;   // For setblock: vol.BlockKey(tx, ty, tz)
+        public string SetBlockStateName;    // For setblock: normalized block id (e.g. "minecraft:stone")
         public float HoldSeconds = 2.5f;
         public Vec3 PlateMin, PlateMax;
         public Vec3 ClosedMin, ClosedMax;
@@ -211,6 +239,7 @@ namespace Mc2Iw4x.Models
         public List<BlockDisplayEntity> BlockDisplays { get; set; } = new List<BlockDisplayEntity>();
         public List<ItemDisplayEntity> ItemDisplays { get; set; } = new List<ItemDisplayEntity>();
         public List<TextDisplayEntity> TextDisplays { get; set; } = new List<TextDisplayEntity>();
+        public List<ArmorStandEntity> ArmorStands { get; set; } = new List<ArmorStandEntity>();
         public List<PaintingEntity> Paintings { get; set; } = new List<PaintingEntity>();
         public List<CommandBlockInfo> CommandBlocks { get; set; } = new List<CommandBlockInfo>();
         public List<NbtMarker> Markers { get; set; } = new List<NbtMarker>();

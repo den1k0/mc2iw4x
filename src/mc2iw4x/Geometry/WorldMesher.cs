@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Mc2Iw4x.Models;
 
 namespace Mc2Iw4x.Geometry
@@ -279,9 +281,12 @@ namespace Mc2Iw4x.Geometry
             EmitQuadExactUV(matIdx, new Vec3(x0, y1, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y1, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 1, 0).Normalized());
         }
 
-        private static bool IsBlockOpaqueAt(BlockState[,,] w, int wx, int wy, int wz, int x, int y, int z)
+        private HashSet<int> _dynBlockKeys;
+
+        private bool IsBlockOpaqueAt(BlockState[,,] w, int wx, int wy, int wz, int x, int y, int z)
         {
             if (x < 0 || x >= wx || y < 0 || y >= wy || z < 0 || z >= wz) return false;
+            if (_dynBlockKeys != null && _dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) return false;
             return MaterialCatalog.IsFullOpaqueCube(w[x, y, z]);
         }
 
@@ -295,11 +300,17 @@ namespace Mc2Iw4x.Geometry
             _lighter = new WorldLighter(_vol, log);
             res.Lighter = _lighter;
 
+            // 0b. Discover interactive redstone mechanisms (buttons & plates -> doors, trapdoors, pistons, /setblock, impulse cmd blocks)
+            // Must run BEFORE Pass 1 so dynamic pistons/pushed blocks/setblock voxels don't occlude neighbor faces or bake into static geometry!
+            var dynBlockKeys = BuildRedstoneMechanisms(res, world, WX, WY, WZ, log);
+            _dynBlockKeys = dynBlockKeys;
+
             // 1. Face-culled full opaque cubes
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < WY; y++)
                     for (int z = 0; z < WZ; z++)
                     {
+                        if (dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
                         var bs = world[x, y, z];
                         if (!MaterialCatalog.IsFullOpaqueCube(bs)) continue;
                         _curEmissive = WorldLighter.TryGetBlockEmission(bs, out _, out _curEmR, out _curEmG, out _curEmB);
@@ -350,9 +361,6 @@ namespace Mc2Iw4x.Geometry
                         if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
                             emitCubeFace(_cat.GetFaceMat(bs, 5, snowyAbove), new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), new Vec3(0, -1, 0));
                     }
-
-            // 1b. Discover interactive redstone mechanisms (buttons & pressure plates -> doors & trapdoors)
-            var dynBlockKeys = BuildRedstoneMechanisms(res, world, WX, WY, WZ, log);
 
             // 2. Non-cube, transparent, directional, and detailed 3D Minecraft blocks
             for (int x = 0; x < WX; x++)
@@ -2282,6 +2290,75 @@ namespace Mc2Iw4x.Geometry
                         else if (fc == "north") emitLocalBox(0, 0, 0.25f, 1, 1, 1, fm, orientTop);
                         else                    emitLocalBox(0, 0, 0, 1, 1, 0.75f, fm, orientTop);
                     }
+                    else if (bdn.EndsWith("_button"))
+                    {
+                        int m = _cat.GetFaceMat(bd.State, 0, false);
+                        int[] fm = { m, m, m, m, m, m };
+                        float lx0, ly0, lz0, lx1, ly1, lz1;
+                        float p2 = 2f / 16f, p5 = 5f / 16f, p6 = 6f / 16f, p10 = 10f / 16f, p11 = 11f / 16f, p14 = 14f / 16f;
+                        string face = string.IsNullOrEmpty(bd.State.Face) ? "wall" : bd.State.Face;
+                        string fc = string.IsNullOrEmpty(bd.State.Facing) ? "north" : bd.State.Facing;
+                        if (face == "floor" || face == "ceiling")
+                        {
+                            ly0 = (face == "floor") ? 0f : p14;
+                            ly1 = (face == "floor") ? p2 : 1f;
+                            if (fc == "east" || fc == "west") { lx0 = p6; lx1 = p10; lz0 = p5; lz1 = p11; }
+                            else                              { lx0 = p5; lx1 = p11; lz0 = p6; lz1 = p10; }
+                        }
+                        else
+                        {
+                            ly0 = p6; ly1 = p10;
+                            if (fc == "east")       { lx0 = 0f;  lx1 = p2;  lz0 = p5;  lz1 = p11; }
+                            else if (fc == "west")  { lx0 = p14; lx1 = 1f;  lz0 = p5;  lz1 = p11; }
+                            else if (fc == "south") { lx0 = p5;  lx1 = p11; lz0 = 0f;  lz1 = p2;  }
+                            else                    { lx0 = p5;  lx1 = p11; lz0 = p14; lz1 = 1f;  }
+                        }
+                        emitLocalBox(lx0, ly0, lz0, lx1, ly1, lz1, fm, orientTop);
+                    }
+                    else if (bdn.EndsWith("_pressure_plate"))
+                    {
+                        int m = _cat.GetFaceMat(bd.State, 0, false);
+                        int[] fm = { m, m, m, m, m, m };
+                        emitLocalBox(1f / 16f, 0f, 1f / 16f, 15f / 16f, 1f / 16f, 15f / 16f, fm, orientTop);
+                    }
+                    else if (MaterialCatalog.IsCarpet(bdn))
+                    {
+                        int[] fm = new int[6];
+                        for (int fi = 0; fi < 6; fi++) fm[fi] = _cat.GetFaceMat(bd.State, fi, false);
+                        emitLocalBox(0f, 0f, 0f, 1f, 1f / 16f, 1f, fm, orientTop);
+                    }
+                    else if (MaterialCatalog.IsSlab(bdn) && bd.State.Type != "double")
+                    {
+                        int[] fm = new int[6];
+                        for (int fi = 0; fi < 6; fi++) fm[fi] = _cat.GetFaceMat(bd.State, fi, false);
+                        float sy0 = (bd.State.Type == "top") ? 0.5f : 0f;
+                        emitLocalBox(0f, sy0, 0f, 1f, sy0 + 0.5f, 1f, fm, orientTop);
+                    }
+                    else if (MaterialCatalog.IsTrapdoor(bdn))
+                    {
+                        int m = _cat.GetFaceMat(bd.State, 0, false);
+                        int[] fm = { m, m, m, m, m, m };
+                        float tth = 3f / 16f;
+                        if (!bd.State.Open)
+                        {
+                            float ty0 = (bd.State.Half == "top") ? (1f - tth) : 0f;
+                            emitLocalBox(0f, ty0, 0f, 1f, ty0 + tth, 1f, fm, orientTop);
+                        }
+                        else
+                        {
+                            string fc = string.IsNullOrEmpty(bd.State.Facing) ? "north" : bd.State.Facing;
+                            if (fc == "east")       emitLocalBox(0f, 0f, 0f, tth, 1f, 1f, fm, orientTop);
+                            else if (fc == "west")  emitLocalBox(1f - tth, 0f, 0f, 1f, 1f, 1f, fm, orientTop);
+                            else if (fc == "south") emitLocalBox(0f, 0f, 0f, 1f, 1f, tth, fm, orientTop);
+                            else                    emitLocalBox(0f, 0f, 1f - tth, 1f, 1f, 1f, fm, orientTop);
+                        }
+                    }
+                    else if (bdn == "minecraft:end_rod" || bdn.Contains("lightning_rod"))
+                    {
+                        int m = _cat.GetFaceMat(bd.State, 2, false);
+                        int[] fm = { m, m, m, m, m, m };
+                        emitLocalBox(6f / 16f, 0f, 6f / 16f, 10f / 16f, 1f, 10f / 16f, fm, orientTop);
+                    }
                     else
                     {
                         int[] fm = new int[6];
@@ -2567,6 +2644,194 @@ namespace Mc2Iw4x.Geometry
                         }
             }
 
+            // 2c2. Armor Stands (minecraft:armor_stand with base plate, wooden frame, poses, and full UV-mapped armor!)
+            if (_vol.ArmorStands != null && _vol.ArmorStands.Count > 0)
+            {
+                _curEmissive = false;
+                int mStand = _cat.RegisterArmorStandMat();
+
+                Func<string, string> resolveArmorMaterial = (itemId) =>
+                {
+                    if (string.IsNullOrEmpty(itemId)) return null;
+                    string s = itemId.StartsWith("minecraft:") ? itemId.Substring(10).ToLowerInvariant() : itemId.ToLowerInvariant();
+                    if (s == "turtle_helmet") return "turtle_scute";
+                    if (s.StartsWith("leather_")) return "leather";
+                    if (s.StartsWith("chainmail_")) return "chainmail";
+                    if (s.StartsWith("iron_")) return "iron";
+                    if (s.StartsWith("golden_")) return "gold";
+                    if (s.StartsWith("diamond_")) return "diamond";
+                    if (s.StartsWith("netherite_")) return "netherite";
+                    if (s.StartsWith("copper_")) return "copper";
+                    return null;
+                };
+
+                foreach (var astd in _vol.ArmorStands)
+                {
+                    float yawRad = -astd.Yaw * (float)Math.PI / 180.0f;
+                    float cosY = (float)Math.Cos(yawRad), sinY = (float)Math.Sin(yawRad);
+                    float bodyScale = astd.Small ? 0.5f : 1.0f;
+
+                    // Transform a point in MC model pixels (relative to feet center (0,0,0), +Y up, +Z front, +X stand-left)
+                    // with optional per-limb pivot + XYZ Euler Pose (degrees) into IW4 world space
+                    Func<Vec3, Vec3, float[], float, Vec3> toWorldPx = (pPx, pivPx, poseDeg, sc) =>
+                    {
+                        float lx = (pPx.X - pivPx.X);
+                        float ly = (pPx.Y - pivPx.Y);
+                        float lz = (pPx.Z - pivPx.Z);
+                        if (poseDeg != null && poseDeg.Length >= 3)
+                        {
+                            // Minecraft Pose Euler order: X (pitch), Y (yaw), Z (roll) in degrees
+                            float rx = poseDeg[0] * (float)Math.PI / 180f;
+                            float ry = poseDeg[1] * (float)Math.PI / 180f;
+                            float rz = poseDeg[2] * (float)Math.PI / 180f;
+                            if (Math.Abs(rx) > 1e-4f) { float c = (float)Math.Cos(rx), s = (float)Math.Sin(rx); float ny = ly * c - lz * s, nz = ly * s + lz * c; ly = ny; lz = nz; }
+                            if (Math.Abs(ry) > 1e-4f) { float c = (float)Math.Cos(ry), s = (float)Math.Sin(ry); float nx = lx * c + lz * s, nz = -lx * s + lz * c; lx = nx; lz = nz; }
+                            if (Math.Abs(rz) > 1e-4f) { float c = (float)Math.Cos(rz), s = (float)Math.Sin(rz); float nx = lx * c - ly * s, ny = lx * s + ly * c; lx = nx; ly = ny; }
+                        }
+                        float mx = (lx + pivPx.X) * sc / 16.0f;
+                        float my = (ly + pivPx.Y) * sc / 16.0f;
+                        float mz = (lz + pivPx.Z) * sc / 16.0f;
+                        float wx = mx * cosY + mz * sinY;
+                        float wz = -mx * sinY + mz * cosY;
+                        return new Vec3(MxToWx(astd.X + wx), MzToWy(astd.Z + wz), MyToWz(astd.Y + my));
+                    };
+
+                    // Emit a standard Minecraft box-UV cuboid from texture sheet (texW x texH)
+                    void emitMcBox(int mat, float x0, float y0, float z0, float x1, float y1, float z1,
+                        float u0, float v0, float du, float dv, float dd, float texW, float texH,
+                        Vec3 piv, float[] pose, float sc, bool mirrorX)
+                    {
+                            if (mat < 0) return;
+                            var c = new Vec3[2, 2, 2];
+                            float[] xs = { x0, x1 }, ys = { y0, y1 }, zs = { z0, z1 };
+                            Vec3 ctr = new Vec3(0, 0, 0);
+                            for (int ix = 0; ix < 2; ix++)
+                                for (int iy = 0; iy < 2; iy++)
+                                    for (int iz = 0; iz < 2; iz++)
+                                    {
+                                        c[ix, iy, iz] = toWorldPx(new Vec3(xs[ix], ys[iy], zs[iz]), piv, pose, sc);
+                                        ctr = ctr + c[ix, iy, iz] * 0.125f;
+                                    }
+                            Action<Vec3, Vec3, Vec3, Vec3, float, float, float, float> emitF = (a, b, cc, d, ua, va, ub, vb) =>
+                            {
+                                float fa0 = ua / texW, fb0 = ub / texW, fv0 = va / texH, fv1 = vb / texH;
+                                Vec3 fc = (a + b + cc + d) * 0.25f;
+                                Vec3 nrm = Vec3.Cross(b - a, d - a);
+                                bool flip = Vec3.Dot(nrm, fc - ctr) < 0f;
+                                Vec3 qn = (flip ? (nrm * -1f) : nrm).Normalized();
+                                // Quad corners: a=BL, b=BR, cc=TR, d=TL -> UV: (fa0,fv1),(fb0,fv1),(fb0,fv0),(fa0,fv0)
+                                if (!flip) EmitQuadExactUV(mat, a, b, cc, d, fa0, fv1, fb0, fv1, fb0, fv0, fa0, fv0, qn);
+                                else       EmitQuadExactUV(mat, b, a, d, cc, fb0, fv1, fa0, fv1, fa0, fv0, fb0, fv0, qn);
+                            };
+                            // Standard Minecraft cuboid UV faces:
+                            // Top (+Y): (u0+dd, v0) -> (u0+dd+du, v0+dd)
+                            // Bot (-Y): (u0+dd+du, v0) -> (u0+dd+2*du, v0+dd)
+                            // Front (+Z): (u0+dd, v0+dd) -> (u0+dd+du, v0+dd+dv)
+                            // Back (-Z):  (u0+2*dd+du, v0+dd) -> (u0+2*dd+2*du, v0+dd+dv)
+                            // Right (-X): (u0, v0+dd) -> (u0+dd, v0+dd+dv)
+                            // Left (+X):  (u0+dd+du, v0+dd) -> (u0+2*dd+du, v0+dd+dv)
+                            float fU0 = mirrorX ? (u0 + dd + du) : (u0 + dd);
+                            float fU1 = mirrorX ? (u0 + dd)      : (u0 + dd + du);
+                            float bU0 = mirrorX ? (u0 + 2 * dd + 2 * du) : (u0 + 2 * dd + du);
+                            float bU1 = mirrorX ? (u0 + 2 * dd + du)     : (u0 + 2 * dd + 2 * du);
+                            float rU0 = mirrorX ? (u0 + 2 * dd + du) : u0;
+                            float rU1 = mirrorX ? (u0 + dd + du)     : (u0 + dd);
+                            float lU0 = mirrorX ? (u0 + dd) : (u0 + dd + du);
+                            float lU1 = mirrorX ? u0        : (u0 + 2 * dd + du);
+
+                            emitF(c[0, 1, 1], c[1, 1, 1], c[1, 1, 0], c[0, 1, 0], fU0, v0, fU1, v0 + dd);                                     // Top (+Y)
+                            emitF(c[0, 0, 0], c[1, 0, 0], c[1, 0, 1], c[0, 0, 1], u0 + dd + du, v0, u0 + dd + 2 * du, v0 + dd);               // Bot (-Y)
+                            emitF(c[0, 0, 1], c[1, 0, 1], c[1, 1, 1], c[0, 1, 1], fU0, v0 + dd, fU1, v0 + dd + dv);                           // Front (+Z)
+                            emitF(c[1, 0, 0], c[0, 0, 0], c[0, 1, 0], c[1, 1, 0], bU0, v0 + dd, bU1, v0 + dd + dv);                           // Back (-Z)
+                            emitF(c[0, 0, 0], c[0, 0, 1], c[0, 1, 1], c[0, 1, 0], rU0, v0 + dd, rU1, v0 + dd + dv);                           // Right (-X)
+                            emitF(c[1, 0, 1], c[1, 0, 0], c[1, 1, 0], c[1, 1, 1], lU0, v0 + dd, lU1, v0 + dd + dv);                           // Left (+X)
+                    }
+
+                    Vec3 zeroPiv = new Vec3(0, 0, 0);
+                    Vec3 headPiv = new Vec3(0, 24, 0);
+                    Vec3 bodyPiv = new Vec3(0, 24, 0);
+                    Vec3 rArmPiv = new Vec3(-5, 22, 0);
+                    Vec3 lArmPiv = new Vec3(5, 22, 0);
+                    Vec3 rLegPiv = new Vec3(-2, 12, 0);
+                    Vec3 lLegPiv = new Vec3(2, 12, 0);
+
+                    // 1. Stone base plate (12x1x12 px)
+                    if (!astd.NoBasePlate && !astd.Invisible)
+                        emitMcBox(mStand, -6, 0, -6, 6, 1, 6, 0, 32, 12, 1, 12, 64, 64, zeroPiv, null, 1.0f, false);
+
+                    // 2. Wooden armor stand frame
+                    if (!astd.Invisible)
+                    {
+                        emitMcBox(mStand, -3, 1, -1, -1, 12, 1, 8, 0, 2, 11, 2, 64, 64, rLegPiv, astd.RightLegPose, bodyScale, false);
+                        emitMcBox(mStand,  1, 1, -1,  3, 12, 1, 40, 16, 2, 11, 2, 64, 64, lLegPiv, astd.LeftLegPose, bodyScale, false);
+                        emitMcBox(mStand, -4, 12, -1, 4, 14, 1, 0, 48, 8, 2, 2, 64, 64, bodyPiv, astd.BodyPose, bodyScale, false);
+                        emitMcBox(mStand, -3, 14, -1, -1, 21, 1, 16, 0, 2, 7, 2, 64, 64, bodyPiv, astd.BodyPose, bodyScale, false);
+                        emitMcBox(mStand,  1, 14, -1,  3, 21, 1, 48, 16, 2, 7, 2, 64, 64, bodyPiv, astd.BodyPose, bodyScale, false);
+                        emitMcBox(mStand, -6, 21, -1.5f, 6, 24, 1.5f, 0, 26, 12, 3, 3, 64, 64, bodyPiv, astd.BodyPose, bodyScale, false);
+                        emitMcBox(mStand, -1, 24, -1, 1, 31, 1, 0, 0, 2, 7, 2, 64, 64, headPiv, astd.HeadPose, bodyScale, false);
+                        if (astd.ShowArms)
+                        {
+                            emitMcBox(mStand, -7, 12, -1, -5, 24, 1, 24, 0, 2, 12, 2, 64, 64, rArmPiv, astd.RightArmPose, bodyScale, false);
+                            emitMcBox(mStand,  5, 12, -1,  7, 24, 1, 32, 16, 2, 12, 2, 64, 64, lArmPiv, astd.LeftArmPose, bodyScale, false);
+                        }
+                    }
+
+                    // 3. Equipped Armor Pieces (exact 64x32 Minecraft HumanoidArmorModel UV boxes!)
+                    if (astd.Head != null && !string.IsNullOrEmpty(astd.Head.Id))
+                    {
+                        string am = resolveArmorMaterial(astd.Head.Id);
+                        if (am != null)
+                        {
+                            int mHelm = _cat.RegisterArmorLayerMat(am, false, astd.Head.DyedColor);
+                            float inf = 1.0f;
+                            emitMcBox(mHelm, -4 - inf, 24 - inf, -4 - inf, 4 + inf, 32 + inf, 4 + inf, 0, 0, 8, 8, 8, 64, 32, headPiv, astd.HeadPose, bodyScale, false);
+                        }
+                        else
+                        {
+                            // Block/pumpkin/head worn on the head slot!
+                            var hbs = new BlockState { Name = astd.Head.Id, Facing = "south" };
+                            int mHeadBlk = _cat.GetFaceMat(hbs, 2, false);
+                            emitMcBox(mHeadBlk, -4.5f, 24f, -4.5f, 4.5f, 33f, 4.5f, 0, 0, 16, 16, 16, 16, 16, headPiv, astd.HeadPose, bodyScale, false);
+                        }
+                    }
+                    if (astd.Chest != null && !string.IsNullOrEmpty(astd.Chest.Id))
+                    {
+                        string am = resolveArmorMaterial(astd.Chest.Id);
+                        if (am != null)
+                        {
+                            int mChest = _cat.RegisterArmorLayerMat(am, false, astd.Chest.DyedColor);
+                            float inf = 1.0f;
+                            emitMcBox(mChest, -4 - inf, 12 - inf, -2 - inf, 4 + inf, 24 + inf, 2 + inf, 16, 16, 8, 12, 4, 64, 32, bodyPiv, astd.BodyPose, bodyScale, false);
+                            emitMcBox(mChest, -8 - inf, 12 - inf, -2 - inf, -4 + inf, 24 + inf, 2 + inf, 40, 16, 4, 12, 4, 64, 32, rArmPiv, astd.RightArmPose, bodyScale, false);
+                            emitMcBox(mChest,  4 - inf, 12 - inf, -2 - inf,  8 + inf, 24 + inf, 2 + inf, 40, 16, 4, 12, 4, 64, 32, lArmPiv, astd.LeftArmPose, bodyScale, true);
+                        }
+                    }
+                    if (astd.Legs != null && !string.IsNullOrEmpty(astd.Legs.Id))
+                    {
+                        string am = resolveArmorMaterial(astd.Legs.Id);
+                        if (am != null)
+                        {
+                            int mLegs = _cat.RegisterArmorLayerMat(am, true, astd.Legs.DyedColor);
+                            float inf = 0.5f;
+                            emitMcBox(mLegs, -4 - inf, 12 - inf, -2 - inf, 4 + inf, 24 + inf, 2 + inf, 16, 16, 8, 12, 4, 64, 32, bodyPiv, astd.BodyPose, bodyScale, false);
+                            emitMcBox(mLegs, -4 - inf, 0 - inf, -2 - inf, 0 + inf, 12 + inf, 2 + inf, 0, 16, 4, 12, 4, 64, 32, rLegPiv, astd.RightLegPose, bodyScale, false);
+                            emitMcBox(mLegs,  0 - inf, 0 - inf, -2 - inf, 4 + inf, 12 + inf, 2 + inf, 0, 16, 4, 12, 4, 64, 32, lLegPiv, astd.LeftLegPose, bodyScale, true);
+                        }
+                    }
+                    if (astd.Feet != null && !string.IsNullOrEmpty(astd.Feet.Id))
+                    {
+                        string am = resolveArmorMaterial(astd.Feet.Id);
+                        if (am != null)
+                        {
+                            int mBoots = _cat.RegisterArmorLayerMat(am, false, astd.Feet.DyedColor);
+                            float inf = 1.0f;
+                            emitMcBox(mBoots, -4 - inf, 0 - inf, -2 - inf, 0 + inf, 12 + inf, 2 + inf, 0, 16, 4, 12, 4, 64, 32, rLegPiv, astd.RightLegPose, bodyScale, false);
+                            emitMcBox(mBoots,  0 - inf, 0 - inf, -2 - inf, 4 + inf, 12 + inf, 2 + inf, 0, 16, 4, 12, 4, 64, 32, lLegPiv, astd.LeftLegPose, bodyScale, true);
+                        }
+                    }
+                }
+            }
+
             // 2d. Paintings (exact 3D thickness, variant dimensions from painting_variant/*.json, and front+back textures!)
             if (_vol.Paintings.Count > 0)
             {
@@ -2642,6 +2907,7 @@ namespace Mc2Iw4x.Geometry
                 for (int y = 0; y < WY; y++)
                     for (int z = 0; z < WZ; z++)
                     {
+                        if (dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
                         var bs = world[x, y, z];
                         if (bs.Name == "minecraft:barrier") solidGrid[x, y, z] = MaterialCatalog.CMAT_SKY + 1;
                         else if (MaterialCatalog.IsFullOpaqueCube(bs)) solidGrid[x, y, z] = MaterialCatalog.BlockColMat(bs.Name) + 1;
@@ -2791,7 +3057,7 @@ namespace Mc2Iw4x.Geometry
                             int pri = 5;
                             float sep = 6.0f * _s;
                             if (bn == "minecraft:stonecutter" || bn == "minecraft:grindstone") { alias = "mc_snd_sawmill"; pri = 1; sep = 5.0f * _s; }
-                            else if (bn == "minecraft:jukebox") { alias = "mc_snd_jukebox"; pri = 1; sep = 10.0f * _s; }
+                            else if (bn == "minecraft:jukebox") { alias = "mc_snd_jukebox"; pri = 1; sep = 22.0f * _s; }
                             else if (bn == "minecraft:brewing_stand") { alias = "mc_snd_brew"; pri = 2; sep = 6.0f * _s; }
                             else if (bn == "minecraft:beehive" || bn == "minecraft:bee_nest") { alias = "mc_snd_bees"; pri = 2; sep = 6.0f * _s; }
                             else if (bn == "minecraft:campfire" || bn == "minecraft:soul_campfire" || bn == "minecraft:fire" || bn == "minecraft:soul_fire" ||
@@ -3012,23 +3278,61 @@ namespace Mc2Iw4x.Geometry
             return nodeIdx;
         }
 
+        public static bool TryParseSetBlock(string cmd, int baseX, int baseY, int baseZ, int WX, int WY, int WZ,
+            out int tx, out int ty, out int tz, out string blockName)
+        {
+            tx = ty = tz = 0; blockName = null;
+            if (string.IsNullOrWhiteSpace(cmd)) return false;
+            string s = cmd.Trim();
+            if (s.StartsWith("/")) s = s.Substring(1).Trim();
+            float ax = baseX, ay = baseY, az = baseZ;
+            foreach (Match pm in Regex.Matches(s, @"\bpositioned\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)", RegexOptions.IgnoreCase))
+            {
+                ax = ParseRelBlockCoord(pm.Groups[1].Value, ax);
+                ay = ParseRelBlockCoord(pm.Groups[2].Value, ay);
+                az = ParseRelBlockCoord(pm.Groups[3].Value, az);
+            }
+            var m = Regex.Match(s, @"\bsetblock\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+(~[-0-9.]*|[-0-9.]+)\s+([a-z0-9_:\.\-]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return false;
+            tx = (int)Math.Floor(ParseRelBlockCoord(m.Groups[1].Value, ax) + 0.001f);
+            ty = (int)Math.Floor(ParseRelBlockCoord(m.Groups[2].Value, ay) + 0.001f);
+            tz = (int)Math.Floor(ParseRelBlockCoord(m.Groups[3].Value, az) + 0.001f);
+            if (tx < 0 || tx >= WX || ty < 0 || ty >= WY || tz < 0 || tz >= WZ) return false;
+            string rawBlk = m.Groups[4].Value.Trim().ToLowerInvariant();
+            if (!rawBlk.Contains(":")) rawBlk = "minecraft:" + rawBlk;
+            blockName = rawBlk;
+            return true;
+        }
+
+        private static float ParseRelBlockCoord(string tok, float baseVal)
+        {
+            tok = tok.Trim();
+            if (tok == "~") return baseVal;
+            if (tok.StartsWith("~") && float.TryParse(tok.Substring(1), NumberStyles.Float, CultureInfo.InvariantCulture, out float off))
+                return baseVal + off;
+            if (float.TryParse(tok, NumberStyles.Float, CultureInfo.InvariantCulture, out float abs))
+                return abs;
+            return baseVal;
+        }
+
         private HashSet<int> BuildRedstoneMechanisms(MeshBuildResult res, BlockState[,,] world, int WX, int WY, int WZ, Action<string> log)
         {
             var dynKeys = new HashSet<int>();
-            var triggers = new List<(int x, int y, int z, bool isPlate, List<(int tx, int ty, int tz, bool isDoor)> targets, List<int> cmdHeads)>();
+            var triggers = new List<(int x, int y, int z, bool isPlate, List<(int tx, int ty, int tz, string kind)> targets, List<int> cmdHeads)>();
 
             Func<int, int, int, bool> inB = (ix, iy, iz) => ix >= 0 && ix < WX && iy >= 0 && iy < WY && iz >= 0 && iz < WZ;
             int[] ddx = { 1, -1, 0, 0, 0, 0 };
             int[] ddy = { 0, 0, 1, -1, 0, 0 };
             int[] ddz = { 0, 0, 0, 0, 1, -1 };
 
-            // Index impulse (regular) command blocks whose chain contains at least one /particle or /playsound command
+            // Index impulse (regular) command blocks whose chain contains /particle, /playsound, /say, or /setblock
             var cmdByKey = new Dictionary<int, CommandBlockInfo>();
             if (_vol.CommandBlocks != null)
                 foreach (var cb in _vol.CommandBlocks)
                     cmdByKey[_vol.BlockKey(cb.Mx, cb.My, cb.Mz)] = cb;
 
             var activeImpulseHeads = new HashSet<int>();
+            var impulseHeadChains = new Dictionary<int, List<CommandBlockInfo>>();
             if (cmdByKey.Count > 0)
             {
                 Action<int, int, int, string, Action<int, int, int>> stepDir = (cx, cy, cz, fc, cbPos) =>
@@ -3044,6 +3348,7 @@ namespace Mc2Iw4x.Geometry
                 {
                     if (kv.Value.BlockType != "impulse") continue;
                     bool hasAction = false;
+                    var chainList = new List<CommandBlockInfo>();
                     int cx = kv.Value.Mx, cy = kv.Value.My, cz = kv.Value.Mz;
                     var seen = new HashSet<int>();
                     for (int step = 0; step < 32 && inB(cx, cy, cz); step++)
@@ -3055,18 +3360,24 @@ namespace Mc2Iw4x.Geometry
                         if (step > 0 && bName != "minecraft:chain_command_block") break;
                         if (cmdByKey.TryGetValue(ck, out var cbi))
                         {
-                            string cLow = cbi.Command.ToLowerInvariant();
-                            if (cLow.Contains("particle ") || cLow.Contains("playsound "))
+                            chainList.Add(cbi);
+                            string cLow = cbi.Command.TrimStart('/').ToLowerInvariant();
+                            if (cLow.Contains("particle ") || cLow.Contains("playsound ") ||
+                                cLow.StartsWith("say ") || cLow.Contains(" run say ") ||
+                                cLow.StartsWith("setblock ") || cLow.Contains(" setblock "))
                             {
                                 hasAction = true;
-                                break;
                             }
                         }
                         int nx = cx, ny = cy, nz = cz;
                         stepDir(cx, cy, cz, world[cx, cy, cz].Facing ?? "up", (a, b, c) => { nx = a; ny = b; nz = c; });
                         cx = nx; cy = ny; cz = nz;
                     }
-                    if (hasAction) activeImpulseHeads.Add(kv.Key);
+                    if (hasAction)
+                    {
+                        activeImpulseHeads.Add(kv.Key);
+                        impulseHeadChains[kv.Key] = chainList;
+                    }
                 }
             }
 
@@ -3081,7 +3392,7 @@ namespace Mc2Iw4x.Geometry
                         if (!isBtn && !isPlt) continue;
 
                         var linkedSet = new HashSet<int>();
-                        var linkedList = new List<(int tx, int ty, int tz, bool isDoor)>();
+                        var linkedList = new List<(int tx, int ty, int tz, string kind)>();
                         var linkedCmdSet = new HashSet<int>();
                         var linkedCmdList = new List<int>();
                         var visited = new HashSet<int>();
@@ -3130,7 +3441,7 @@ namespace Mc2Iw4x.Geometry
                                     int dk = _vol.BlockKey(nx, ly, nz);
                                     if (linkedSet.Add(dk))
                                     {
-                                        linkedList.Add((nx, ly, nz, true));
+                                        linkedList.Add((nx, ly, nz, "door"));
                                         // Also link adjacent double-door twin!
                                         for (int ti = 0; ti < 4; ti++)
                                         {
@@ -3140,7 +3451,7 @@ namespace Mc2Iw4x.Geometry
                                                 world[tx2, ly, tz2].Facing == world[nx, ly, nz].Facing)
                                             {
                                                 int dk2 = _vol.BlockKey(tx2, ly, tz2);
-                                                if (linkedSet.Add(dk2)) linkedList.Add((tx2, ly, tz2, true));
+                                                if (linkedSet.Add(dk2)) linkedList.Add((tx2, ly, tz2, "door"));
                                             }
                                         }
                                     }
@@ -3148,7 +3459,12 @@ namespace Mc2Iw4x.Geometry
                                 else if (MaterialCatalog.IsTrapdoor(nn))
                                 {
                                     int tk = _vol.BlockKey(nx, ny, nz);
-                                    if (linkedSet.Add(tk)) linkedList.Add((nx, ny, nz, false));
+                                    if (linkedSet.Add(tk)) linkedList.Add((nx, ny, nz, "trapdoor"));
+                                }
+                                else if ((nn == "minecraft:piston" || nn == "minecraft:sticky_piston") && !nb.Extended)
+                                {
+                                    int pk = _vol.BlockKey(nx, ny, nz);
+                                    if (linkedSet.Add(pk)) linkedList.Add((nx, ny, nz, "piston"));
                                 }
                                 else if (nn == "minecraft:redstone_wire" || nn == "minecraft:repeater" || nn == "minecraft:comparator")
                                 {
@@ -3169,7 +3485,7 @@ namespace Mc2Iw4x.Geometry
             float eps = 0.08f;
             float th = 3.0f * px;
             float eU = 3f / 16f;
-            var moverIdxByKey = new Dictionary<int, int>();
+            var moverIdxByKey = new Dictionary<int, List<int>>();
 
             Func<Vec3, Dictionary<int, SurfAcc>, List<ColBox>, Bounds> finalizeSub = (pivot, surfMap, cols) =>
             {
@@ -3188,13 +3504,15 @@ namespace Mc2Iw4x.Geometry
                 return Bounds.FromMinMax(mn, mx);
             };
 
-            // 1. Create mover submodels (doors & trapdoors)
-            int doorCnt = 0, trapCnt = 0;
+            // 1. Create mover submodels (doors & trapdoors first so decorative pistons never starve doors!)
+            int doorCnt = 0, trapCnt = 0, pistonCnt = 0, sbCnt = 0;
+            for (int moverPass = 0; moverPass < 2; moverPass++)
             foreach (var trig in triggers)
             {
                 foreach (var tgt in trig.targets)
                 {
-                    if (res.DynSubmodels.Count >= 32) break;
+                    if ((moverPass == 0) != (tgt.kind != "piston")) continue;
+                    if (res.DynSubmodels.Count >= 96) break;
                     int mk = _vol.BlockKey(tgt.tx, tgt.ty, tgt.tz);
                     if (moverIdxByKey.ContainsKey(mk)) continue;
 
@@ -3207,7 +3525,7 @@ namespace Mc2Iw4x.Geometry
                     int cm = MaterialCatalog.BlockColMat(n);
                     bool isIron = n.Contains("iron") || n.Contains("copper");
 
-                    if (tgt.isDoor)
+                    if (tgt.kind == "door")
                     {
                         bool hasUpper = (tgt.ty + 1 < WY) && MaterialCatalog.IsDoor(world[tgt.tx, tgt.ty + 1, tgt.tz].Name);
                         dynKeys.Add(mk);
@@ -3310,10 +3628,10 @@ namespace Mc2Iw4x.Geometry
                         dm.Surfaces.AddRange(surfMap.Values);
                         dm.ColBoxes.Add(new ColBox { Min = cMinW - pivot, Max = cMaxW - pivot, MatIdx = cm });
                         dm.LocalBounds = finalizeSub(pivot, surfMap, dm.ColBoxes);
-                        moverIdxByKey[mk] = res.DynSubmodels.Count;
+                        moverIdxByKey[mk] = new List<int> { res.DynSubmodels.Count };
                         res.DynSubmodels.Add(dm);
                     }
-                    else
+                    else if (tgt.kind == "trapdoor")
                     {
                         // Dynamic trapdoor (2.5u thin collision slab -> 33.5u clearance > 30.0u MW2 prone height so 1-block crawl vents work!)
                         dynKeys.Add(mk);
@@ -3402,22 +3720,277 @@ namespace Mc2Iw4x.Geometry
                         Vec3 initCMax = bs.Open ? vertMax : horizMax;
                         dm.ColBoxes.Add(new ColBox { Min = initCMin - pivot, Max = initCMax - pivot, MatIdx = cm });
                         dm.LocalBounds = finalizeSub(pivot, surfMap, dm.ColBoxes);
-                        moverIdxByKey[mk] = res.DynSubmodels.Count;
+                        moverIdxByKey[mk] = new List<int> { res.DynSubmodels.Count };
                         res.DynSubmodels.Add(dm);
+                    }
+                    else if (tgt.kind == "piston")
+                    {
+                        bool isSticky = (n == "minecraft:sticky_piston");
+                        string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                        int pdx = 0, pdy = 0, pdz = 0;
+                        Vec3 moveVec, pDir;
+                        if (fc == "up")         { pdy = 1;  moveVec = new Vec3(0, 0, _s);  pDir = new Vec3(0, 0, 1); }
+                        else if (fc == "down")  { pdy = -1; moveVec = new Vec3(0, 0, -_s); pDir = new Vec3(0, 0, -1); }
+                        else if (fc == "east")  { pdx = 1;  moveVec = new Vec3(_cfg.MirrorX ? -_s : _s, 0, 0); pDir = new Vec3(_cfg.MirrorX ? -1 : 1, 0, 0); }
+                        else if (fc == "west")  { pdx = -1; moveVec = new Vec3(_cfg.MirrorX ? _s : -_s, 0, 0); pDir = new Vec3(_cfg.MirrorX ? 1 : -1, 0, 0); }
+                        else if (fc == "north") { pdz = -1; moveVec = new Vec3(0, _s, 0);  pDir = new Vec3(0, 1, 0); }
+                        else                    { pdz = 1;  moveVec = new Vec3(0, -_s, 0); pDir = new Vec3(0, -1, 0); }
+
+                        // Trace pushable blocks along piston facing (up to 12 blocks, real Minecraft rule!)
+                        var pushedBlocks = new List<(int bx, int by, int bz)>();
+                        bool canPush = true;
+                        for (int step = 1; step <= 13; step++)
+                        {
+                            int bx = tgt.tx + pdx * step, by = tgt.ty + pdy * step, bz = tgt.tz + pdz * step;
+                            if (!inB(bx, by, bz)) { canPush = false; break; }
+                            string pbn = world[bx, by, bz].Name;
+                            if (MaterialCatalog.IsAirLike(pbn) || pbn == "minecraft:water" || pbn == "minecraft:lava") break;
+                            if (step > 12 || pbn == "minecraft:bedrock" || pbn == "minecraft:obsidian" || pbn == "minecraft:crying_obsidian" ||
+                                pbn == "minecraft:barrier" || pbn.EndsWith("command_block") || pbn == "minecraft:reinforced_deepslate")
+                            {
+                                canPush = false; break;
+                            }
+                            pushedBlocks.Add((bx, by, bz));
+                        }
+                        if (!canPush) continue;
+
+                        dynKeys.Add(mk);
+                        foreach (var pb in pushedBlocks) dynKeys.Add(_vol.BlockKey(pb.bx, pb.by, pb.bz));
+
+                        // 1a. Emit static 12px stone piston base directly into static world geometry + static collision!
+                        int mInner = _cat.RegisterMinecraftMat("piston_inner", "piston_inner", false, false, false, 17, 255, 255, 255, false, 0, null, false);
+                        int mBot   = _cat.RegisterMinecraftMat("piston_bottom", "piston_bottom", false, false, false, 17, 255, 255, 255, false, 0, null, false);
+                        int mSide  = _cat.RegisterSubRectMat("piston_ext_side", "piston_side", 0, 4, 16, 12, 17);
+                        float pth = 4f * px;
+                        Vec3 baseMin, baseMax;
+                        int mT = mSide, mB = mSide, mPX = mSide, mNX = mSide, mNY = mSide, mPY = mSide;
+                        if (fc == "up")         { baseMin = new Vec3(x0, y0, z0);       baseMax = new Vec3(x1, y1, z1 - pth); mT = mInner; mB = mBot; }
+                        else if (fc == "down")  { baseMin = new Vec3(x0, y0, z0 + pth); baseMax = new Vec3(x1, y1, z1);       mB = mInner; mT = mBot; }
+                        else if (fc == "east")  { baseMin = new Vec3(x0, y0, z0);       baseMax = new Vec3(x1 - pth, y1, z1); mPX = mInner; mNX = mBot; }
+                        else if (fc == "west")  { baseMin = new Vec3(x0 + pth, y0, z0); baseMax = new Vec3(x1, y1, z1);       mNX = mInner; mPX = mBot; }
+                        else if (fc == "north") { baseMin = new Vec3(x0, y0, z0);       baseMax = new Vec3(x1, y1 - pth, z1); mPY = mInner; mNY = mBot; }
+                        else                    { baseMin = new Vec3(x0, y0 + pth, z0); baseMax = new Vec3(x1, y1, z1);       mNY = mInner; mPY = mBot; }
+                        _curEmissive = false;
+                        EmitBox6Oriented(mT, mB, mPX, mNX, mNY, mPY, baseMin, baseMax, pDir);
+                        _extraColBoxes.Add(new ColBox { Min = baseMin, Max = baseMax, MatIdx = MaterialCatalog.CMAT_ROCK });
+
+                        // 1b. Create tiny hidden piston_shaft bridge (fills the 4px gap between static base & extended head shaft when extended!)
+                        int mFace = _cat.RegisterMinecraftMat(isSticky ? "piston_top_sticky" : "piston_top", isSticky ? "piston_top_sticky" : "piston_top", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                        int mBack = _cat.RegisterMinecraftMat("piston_top", "piston_top", false, false, false, 21, 255, 255, 255, false, 0, null, false);
+                        int mRim  = _cat.RegisterSubRectMat("piston_head_rim", "piston_side", 0, 0, 16, 4, 21);
+                        int mArm  = _cat.RegisterSubRectRotated90Mat("piston_arm_wood", "piston_side", 0, 0, 16, 4, 21);
+                        float rLo = 6f * px, rHi = 10f * px;
+                        Vec3 pPivot = new Vec3(xm, ym, (z0 + z1) * 0.5f);
+
+                        Vec3 shMin, shMax;
+                        if (fc == "up")         { shMin = new Vec3(x0 + rLo, y0 + rLo, z1 - pth - px); shMax = new Vec3(x0 + rHi, y0 + rHi, z1 + px); }
+                        else if (fc == "down")  { shMin = new Vec3(x0 + rLo, y0 + rLo, z0 - px);       shMax = new Vec3(x0 + rHi, y0 + rHi, z0 + pth + px); }
+                        else if (fc == "east")  { shMin = new Vec3(x1 - pth - px, y0 + rLo, z0 + rLo); shMax = new Vec3(x1 + px, y0 + rHi, z0 + rHi); }
+                        else if (fc == "west")  { shMin = new Vec3(x0 - px, y0 + rLo, z0 + rLo);       shMax = new Vec3(x0 + pth + px, y0 + rHi, z0 + rHi); }
+                        else if (fc == "north") { shMin = new Vec3(x0 + rLo, y1 - pth - px, z0 + rLo); shMax = new Vec3(x0 + rHi, y1 + px, z0 + rHi); }
+                        else                    { shMin = new Vec3(x0 + rLo, y0 - px, z0 + rLo);       shMax = new Vec3(x0 + rHi, y0 + pth + px, z0 + rHi); }
+
+                        var shSurf = new Dictionary<int, SurfAcc>();
+                        _dynSurfOverride = shSurf; _dynPivot = pPivot;
+                        EmitBox6Oriented(mArm, mArm, mArm, mArm, mArm, mArm, shMin, shMax, pDir);
+                        _dynSurfOverride = null;
+                        var dmShaft = new DynamicSubmodel
+                        {
+                            TargetName = $"mc_rs_pshaft_{pistonCnt}",
+                            Kind = "piston_shaft",
+                            Origin = pPivot,
+                            InitiallyVisible = false
+                        };
+                        dmShaft.Surfaces.AddRange(shSurf.Values);
+                        dmShaft.ColBoxes.Add(new ColBox { Min = shMin - pPivot, Max = shMax - pPivot, MatIdx = MaterialCatalog.CMAT_WOOD });
+                        dmShaft.LocalBounds = finalizeSub(pPivot, shSurf, dmShaft.ColBoxes);
+                        int shaftIdx = res.DynSubmodels.Count;
+                        res.DynSubmodels.Add(dmShaft);
+
+                        // 1c. Create moving piston_head (4px head plate + 12px shaft hidden inside base when retracted!)
+                        Vec3 hdMin, hdMax, armMin, armMax;
+                        int hT = mRim, hB = mRim, hPX = mRim, hNX = mRim, hNY = mRim, hPY = mRim;
+                        if (fc == "up")
+                        {
+                            hdMin = new Vec3(x0, y0, z1 - pth); hdMax = new Vec3(x1, y1, z1); hT = mFace; hB = mBack;
+                            armMin = new Vec3(x0 + rLo, y0 + rLo, z0 + 0.5f * px); armMax = new Vec3(x0 + rHi, y0 + rHi, z1 - pth);
+                        }
+                        else if (fc == "down")
+                        {
+                            hdMin = new Vec3(x0, y0, z0); hdMax = new Vec3(x1, y1, z0 + pth); hB = mFace; hT = mBack;
+                            armMin = new Vec3(x0 + rLo, y0 + rLo, z0 + pth); armMax = new Vec3(x0 + rHi, y0 + rHi, z1 - 0.5f * px);
+                        }
+                        else if (fc == "east")
+                        {
+                            hdMin = new Vec3(x1 - pth, y0, z0); hdMax = new Vec3(x1, y1, z1); hPX = mFace; hNX = mBack;
+                            armMin = new Vec3(x0 + 0.5f * px, y0 + rLo, z0 + rLo); armMax = new Vec3(x1 - pth, y0 + rHi, z0 + rHi);
+                        }
+                        else if (fc == "west")
+                        {
+                            hdMin = new Vec3(x0, y0, z0); hdMax = new Vec3(x0 + pth, y1, z1); hNX = mFace; hPX = mBack;
+                            armMin = new Vec3(x0 + pth, y0 + rLo, z0 + rLo); armMax = new Vec3(x1 - 0.5f * px, y0 + rHi, z0 + rHi);
+                        }
+                        else if (fc == "north")
+                        {
+                            hdMin = new Vec3(x0, y1 - pth, z0); hdMax = new Vec3(x1, y1, z1); hPY = mFace; hNY = mBack;
+                            armMin = new Vec3(x0 + rLo, y0 + 0.5f * px, z0 + rLo); armMax = new Vec3(x0 + rHi, y1 - pth, z0 + rHi);
+                        }
+                        else
+                        {
+                            hdMin = new Vec3(x0, y0, z0); hdMax = new Vec3(x1, y0 + pth, z1); hNY = mFace; hPY = mBack;
+                            armMin = new Vec3(x0 + rLo, y0 + pth, z0 + rLo); armMax = new Vec3(x0 + rHi, y1 - 0.5f * px, z0 + rHi);
+                        }
+                        var hdSurf = new Dictionary<int, SurfAcc>();
+                        _dynSurfOverride = hdSurf; _dynPivot = pPivot;
+                        EmitBox6Oriented(hT, hB, hPX, hNX, hNY, hPY, hdMin, hdMax, pDir);
+                        EmitBox6Oriented(mArm, mArm, mArm, mArm, mArm, mArm, armMin, armMax, pDir);
+                        _dynSurfOverride = null;
+                        var dmHead = new DynamicSubmodel
+                        {
+                            TargetName = $"mc_rs_phead_{pistonCnt}",
+                            Kind = "piston_head",
+                            Origin = pPivot,
+                            OpenMove = moveVec,
+                            IsSticky = isSticky,
+                            PairedShaftIdx = shaftIdx,
+                            ClosedMin = hdMin,
+                            ClosedMax = hdMax,
+                            OpenMin = hdMin + moveVec,
+                            OpenMax = hdMax + moveVec
+                        };
+                        dmHead.Surfaces.AddRange(hdSurf.Values);
+                        dmHead.ColBoxes.Add(new ColBox { Min = hdMin - pPivot, Max = hdMax - pPivot, MatIdx = MaterialCatalog.CMAT_WOOD });
+                        dmHead.LocalBounds = finalizeSub(pPivot, hdSurf, dmHead.ColBoxes);
+                        int headIdx = res.DynSubmodels.Count;
+                        res.DynSubmodels.Add(dmHead);
+
+                        var idxList = new List<int> { headIdx };
+
+                        // 1d. Create pushed block payload submodel (moves +1 block on extend; retracts ONLY if sticky!)
+                        if (pushedBlocks.Count > 0)
+                        {
+                            Vec3 pMinAll = new Vec3(1e9f, 1e9f, 1e9f), pMaxAll = new Vec3(-1e9f, -1e9f, -1e9f);
+                            foreach (var pb in pushedBlocks)
+                            {
+                                float pbx0 = Math.Min(MxToWx(pb.bx), MxToWx(pb.bx + 1)), pbx1 = Math.Max(MxToWx(pb.bx), MxToWx(pb.bx + 1));
+                                float pby0 = MzToWy(pb.bz + 1), pby1 = MzToWy(pb.bz);
+                                float pbz0 = MyToWz(pb.by), pbz1 = MyToWz(pb.by + 1);
+                                if (pbx0 < pMinAll.X) pMinAll.X = pbx0; if (pby0 < pMinAll.Y) pMinAll.Y = pby0; if (pbz0 < pMinAll.Z) pMinAll.Z = pbz0;
+                                if (pbx1 > pMaxAll.X) pMaxAll.X = pbx1; if (pby1 > pMaxAll.Y) pMaxAll.Y = pby1; if (pbz1 > pMaxAll.Z) pMaxAll.Z = pbz1;
+                            }
+                            Vec3 blkPivot = (pMinAll + pMaxAll) * 0.5f;
+                            var blkSurf = new Dictionary<int, SurfAcc>();
+                            var blkCols = new List<ColBox>();
+                            _dynSurfOverride = blkSurf; _dynPivot = blkPivot;
+                            foreach (var pb in pushedBlocks)
+                            {
+                                var pbs = world[pb.bx, pb.by, pb.bz];
+                                float pbx0 = Math.Min(MxToWx(pb.bx), MxToWx(pb.bx + 1)), pbx1 = Math.Max(MxToWx(pb.bx), MxToWx(pb.bx + 1));
+                                float pby0 = MzToWy(pb.bz + 1), pby1 = MzToWy(pb.bz);
+                                float pbz0 = MyToWz(pb.by), pbz1 = MyToWz(pb.by + 1);
+                                EmitBox6(_cat.GetFaceMat(pbs, 0, false), _cat.GetFaceMat(pbs, 1, false),
+                                         _cat.GetFaceMat(pbs, 2, false), _cat.GetFaceMat(pbs, 3, false),
+                                         _cat.GetFaceMat(pbs, 5, false), _cat.GetFaceMat(pbs, 4, false),
+                                         new Vec3(pbx0, pby0, pbz0), new Vec3(pbx1, pby1, pbz1));
+                                blkCols.Add(new ColBox { Min = new Vec3(pbx0, pby0, pbz0) - blkPivot, Max = new Vec3(pbx1, pby1, pbz1) - blkPivot, MatIdx = MaterialCatalog.BlockColMat(pbs.Name) });
+                            }
+                            _dynSurfOverride = null;
+                            var dmBlk = new DynamicSubmodel
+                            {
+                                TargetName = $"mc_rs_pblk_{pistonCnt}",
+                                Kind = "piston_block",
+                                Origin = blkPivot,
+                                OpenMove = moveVec,
+                                IsSticky = isSticky,
+                                ClosedMin = pMinAll,
+                                ClosedMax = pMaxAll,
+                                OpenMin = pMinAll + moveVec,
+                                OpenMax = pMaxAll + moveVec
+                            };
+                            dmBlk.Surfaces.AddRange(blkSurf.Values);
+                            dmBlk.ColBoxes.AddRange(blkCols);
+                            dmBlk.LocalBounds = finalizeSub(blkPivot, blkSurf, dmBlk.ColBoxes);
+                            idxList.Add(res.DynSubmodels.Count);
+                            res.DynSubmodels.Add(dmBlk);
+                        }
+                        moverIdxByKey[mk] = idxList;
+                        pistonCnt++;
                     }
                 }
             }
 
-            // 2. Create interactive trigger submodels (buttons & pressure plates) linked to doors/trapdoors and/or impulse command blocks
+            // 1b. Create dynamic /setblock submodels for every voxel targeted by a button/plate-linked /setblock command!
+            var sbTargets = new Dictionary<int, HashSet<string>>();
+            var sbTargetPos = new Dictionary<int, (int tx, int ty, int tz)>();
+            foreach (var trig in triggers)
+            {
+                foreach (int hk in trig.cmdHeads)
+                {
+                    if (!impulseHeadChains.TryGetValue(hk, out var chain)) continue;
+                    foreach (var cbi in chain)
+                    {
+                        if (TryParseSetBlock(cbi.Command, cbi.Mx, cbi.My, cbi.Mz, WX, WY, WZ, out int stx, out int sty, out int stz, out string sbName))
+                        {
+                            int sk = _vol.BlockKey(stx, sty, stz);
+                            if (!sbTargets.TryGetValue(sk, out var states)) { states = new HashSet<string>(); sbTargets[sk] = states; sbTargetPos[sk] = (stx, sty, stz); }
+                            if (!MaterialCatalog.IsAirLike(sbName)) states.Add(sbName);
+                        }
+                    }
+                }
+            }
+            foreach (var kv in sbTargets)
+            {
+                int sk = kv.Key;
+                var pos = sbTargetPos[sk];
+                var initBs = world[pos.tx, pos.ty, pos.tz];
+                if (!MaterialCatalog.IsAirLike(initBs.Name)) kv.Value.Add(initBs.Name);
+                dynKeys.Add(sk);
+
+                float x0 = Math.Min(MxToWx(pos.tx), MxToWx(pos.tx + 1)), x1 = Math.Max(MxToWx(pos.tx), MxToWx(pos.tx + 1));
+                float y0 = MzToWy(pos.tz + 1), y1 = MzToWy(pos.tz);
+                float z0 = MyToWz(pos.ty), z1 = MyToWz(pos.ty + 1);
+                Vec3 pivot = new Vec3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f);
+
+                foreach (string stateName in kv.Value)
+                {
+                    if (res.DynSubmodels.Count >= 112) break;
+                    var sbs = (stateName == initBs.Name) ? initBs : new BlockState { Name = stateName, Facing = "north", Axis = "y" };
+                    var surfMap = new Dictionary<int, SurfAcc>();
+                    _dynSurfOverride = surfMap; _dynPivot = pivot; _curEmissive = false;
+                    EmitBox6(_cat.GetFaceMat(sbs, 0, false), _cat.GetFaceMat(sbs, 1, false),
+                             _cat.GetFaceMat(sbs, 2, false), _cat.GetFaceMat(sbs, 3, false),
+                             _cat.GetFaceMat(sbs, 5, false), _cat.GetFaceMat(sbs, 4, false),
+                             new Vec3(x0, y0, z0), new Vec3(x1, y1, z1));
+                    _dynSurfOverride = null;
+                    var dmSb = new DynamicSubmodel
+                    {
+                        TargetName = $"mc_rs_sb_{sbCnt++}",
+                        Kind = "setblock",
+                        Origin = pivot,
+                        InitiallyVisible = (stateName == initBs.Name),
+                        SetBlockGroupKey = sk,
+                        SetBlockStateName = stateName,
+                        ClosedMin = new Vec3(x0, y0, z0),
+                        ClosedMax = new Vec3(x1, y1, z1)
+                    };
+                    dmSb.Surfaces.AddRange(surfMap.Values);
+                    dmSb.ColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, z0) - pivot, Max = new Vec3(x1, y1, z1) - pivot, MatIdx = MaterialCatalog.BlockColMat(stateName) });
+                    dmSb.LocalBounds = finalizeSub(pivot, surfMap, dmSb.ColBoxes);
+                    res.DynSubmodels.Add(dmSb);
+                }
+            }
+
+            // 2. Create interactive trigger submodels (buttons & pressure plates) linked to doors/trapdoors/pistons and/or impulse command blocks
             int btnCnt = 0, pltCnt = 0;
             foreach (var trig in triggers)
             {
-                if (res.DynSubmodels.Count >= 60) break;
+                if (res.DynSubmodels.Count >= 128) break;
                 var linkedIdx = new List<int>();
                 foreach (var tgt in trig.targets)
                 {
-                    if (moverIdxByKey.TryGetValue(_vol.BlockKey(tgt.tx, tgt.ty, tgt.tz), out int midx) && !linkedIdx.Contains(midx))
-                        linkedIdx.Add(midx);
+                    if (moverIdxByKey.TryGetValue(_vol.BlockKey(tgt.tx, tgt.ty, tgt.tz), out var mlist))
+                        foreach (int midx in mlist)
+                            if (!linkedIdx.Contains(midx)) linkedIdx.Add(midx);
                 }
                 if (linkedIdx.Count == 0 && trig.cmdHeads.Count == 0) continue;
 
@@ -3518,7 +4091,7 @@ namespace Mc2Iw4x.Geometry
             }
 
             if (res.DynSubmodels.Count > 0)
-                log?.Invoke($"Built {res.DynSubmodels.Count} interactive redstone brushmodels ({btnCnt} buttons, {pltCnt} plates, {doorCnt} doors, {trapCnt} trapdoors)");
+                log?.Invoke($"Built {res.DynSubmodels.Count} interactive redstone brushmodels ({btnCnt} buttons, {pltCnt} plates, {doorCnt} doors, {trapCnt} trapdoors, {pistonCnt} pistons, {sbCnt} setblocks)");
             return dynKeys;
         }
     }

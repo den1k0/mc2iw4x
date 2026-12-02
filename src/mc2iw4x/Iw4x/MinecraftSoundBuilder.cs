@@ -498,7 +498,9 @@ namespace Mc2Iw4x.Iw4x
                 ("mc_rs_iron_open",  "block.iron_door.open",         1.0f, 0.78f),
                 ("mc_rs_iron_close", "block.iron_door.close",        1.0f, 0.78f),
                 ("mc_rs_wood_open",  "block.wooden_door.open",       1.0f, 0.75f),
-                ("mc_rs_wood_close", "block.wooden_door.close",      1.0f, 0.75f)
+                ("mc_rs_wood_close", "block.wooden_door.close",      1.0f, 0.75f),
+                ("mc_rs_piston_out", "block.piston.extend",          1.0f, 0.80f),
+                ("mc_rs_piston_in",  "block.piston.contract",        1.0f, 0.78f)
             };
 
             using (var doc = JsonDocument.Parse(File.ReadAllText(soundsJsonPath)))

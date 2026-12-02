@@ -78,8 +78,8 @@ namespace Mc2Iw4x.Iw4x
                 }
             };
 
-            // Parse command blocks (/effect give ... levitation, /damage, /particle, /playsound)
-            ParseCommandBlocks(vol, mesher, mesh, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles, out var cmdSounds);
+            // Parse command blocks (/effect give ... levitation, /damage, /particle, /playsound, /say, /setblock)
+            ParseCommandBlocks(vol, mesher, mesh, out var cmdLevZones, out var cmdDmgZones, out var cmdParticles, out var cmdSounds, out var cmdSays, out var cmdSetBlocks);
 
             // 1. Copy GPU-outdoor-culled falling snow/rain FX shaders & effect_blend shaders for custom MC particles
             if (cfg.EnableSnowFx)
@@ -371,9 +371,9 @@ namespace Mc2Iw4x.Iw4x
                 var rsSndAliases = MinecraftSoundBuilder.GenerateRedstoneSounds(cfg, modSrc, log);
                 customSounds.AddRange(rsSndAliases);
             }
-            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles, cmdSounds);
+            WriteScriptsAndMetadata(cfg, vol, mesher, mesh, mapName, modSrc, zoneSource, userMapDir, customSounds, cmdLevZones, cmdDmgZones, cmdParticles, cmdSounds, cmdSays, cmdSetBlocks);
 
-            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}, CmdSounds={cmdSounds.Count}, RedstoneSubs={mesh.DynSubmodels.Count}");
+            log?.Invoke($"Wrote IW4x source files: {usedMatIds.Count} active materials, {cat.IwiFiles.Count} .iwi textures packed in {mapName}.iwd | Lighting={(isIndoor ? "Indoor" : "Outdoor")}, LavaZones={mesh.LavaBoxes.Count}, WaterZones={mesh.WaterBoxes.Count}, SoundEmitters={mesh.SoundEmitters.Count}, LevZones={cmdLevZones.Count}, CmdParticles={cmdParticles.Count}, CmdSounds={cmdSounds.Count}, CmdSays={cmdSays.Count}, CmdSetBlocks={cmdSetBlocks.Count}, RedstoneSubs={mesh.DynSubmodels.Count}");
         }
 
         private static readonly Vec3[] SubHalfSizes = {
@@ -1058,24 +1058,35 @@ namespace Mc2Iw4x.Iw4x
             // (WavRel, Vol, Pitch, DistMin, DistMax, SoundType[1=loaded, 2=streamed], Flags)
             var soundDefs = new Dictionary<string, (string WavRel, float Vol, float Pitch, float DistMin, float DistMax, int Type, int Flags)>
             {
-                ["mc_snd_jukebox"] = ("music/emt_mx_airport_dining.wav",             0.55f, 1.00f, 48f, 520f, 2, 12581),
-                ["mc_snd_sawmill"] = ("explosions/dest_generator_dam_lp01.wav",      0.34f, 1.35f, 24f, 260f, 1, 1701),
-                ["mc_snd_lamp"]    = ("amb_emitters/emt_elec_buzz1.wav",             0.18f, 0.95f, 16f, 190f, 1, 1701),
-                ["mc_snd_fire"]    = ("fire/fire_woodtrash_medium1v2.wav",           0.40f, 1.00f, 24f, 280f, 1, 1701),
-                ["mc_snd_lava"]    = ("fire/fire_metal_med1v2.wav",                  0.36f, 0.92f, 28f, 300f, 1, 1701),
-                ["mc_snd_water"]   = ("amb_emitters/emt_water_river_dist_loop.wav",  0.30f, 1.00f, 28f, 320f, 1, 1701),
-                ["mc_snd_drip"]    = ("amb_emitters/emt_water_drippy_verby.wav",     0.28f, 1.00f, 20f, 220f, 1, 1701),
-                ["mc_snd_brew"]    = ("amb_emitters/emt_propane_gas_leak_loop.wav",  0.26f, 1.10f, 18f, 220f, 1, 1701),
-                ["mc_snd_bees"]    = ("amb_emitters/emt_fly_loop3.wav",              0.24f, 0.85f, 16f, 210f, 1, 1701),
-                ["mc_snd_arcane"]  = ("amb_emitters/emt_oilrig_hum_close.wav",       0.22f, 1.25f, 18f, 210f, 1, 1701),
-                ["mc_snd_tech"]    = ("amb_emitters/emt_computer_fan1.wav",          0.26f, 1.00f, 18f, 220f, 1, 1701),
-                ["mc_snd_machine"] = ("amb_emitters/emt_baggage_belt_loop1.wav",     0.24f, 1.00f, 20f, 240f, 1, 1701),
-                ["mc_snd_vent"]    = ("amb_emitters/emt_ac_vent_blow1.wav",          0.22f, 1.00f, 18f, 210f, 1, 1701)
+                ["mc_snd_jukebox"]   = ("music/emt_mx_airport_dining.wav",             0.55f, 1.00f, 48f, 520f, 2, 12581),
+                ["mc_snd_jukebox_1"] = ("music/training_radio_music_01.mp3",           0.55f, 1.00f, 48f, 520f, 2, 12581),
+                ["mc_snd_jukebox_2"] = ("music/training_radio_music_02.mp3",           0.55f, 1.00f, 48f, 520f, 2, 12581),
+                ["mc_snd_jukebox_3"] = ("music/training_radio_music_03.mp3",           0.55f, 1.00f, 48f, 520f, 2, 12581),
+                ["mc_snd_jukebox_4"] = ("music/training_radio_music_04.mp3",           0.55f, 1.00f, 48f, 520f, 2, 12581),
+                ["mc_snd_sawmill"]   = ("explosions/dest_generator_dam_lp01.wav",      0.34f, 1.35f, 24f, 260f, 1, 1701),
+                ["mc_snd_lamp"]      = ("amb_emitters/emt_elec_buzz1.wav",             0.18f, 0.95f, 16f, 190f, 1, 1701),
+                ["mc_snd_fire"]      = ("fire/fire_woodtrash_medium1v2.wav",           0.40f, 1.00f, 24f, 280f, 1, 1701),
+                ["mc_snd_lava"]      = ("fire/fire_metal_med1v2.wav",                  0.36f, 0.92f, 28f, 300f, 1, 1701),
+                ["mc_snd_water"]     = ("amb_emitters/emt_water_river_dist_loop.wav",  0.30f, 1.00f, 28f, 320f, 1, 1701),
+                ["mc_snd_drip"]      = ("amb_emitters/emt_water_drippy_verby.wav",     0.28f, 1.00f, 20f, 220f, 1, 1701),
+                ["mc_snd_brew"]      = ("amb_emitters/emt_propane_gas_leak_loop.wav",  0.26f, 1.10f, 18f, 220f, 1, 1701),
+                ["mc_snd_bees"]      = ("amb_emitters/emt_fly_loop3.wav",              0.24f, 0.85f, 16f, 210f, 1, 1701),
+                ["mc_snd_arcane"]    = ("amb_emitters/emt_oilrig_hum_close.wav",       0.22f, 1.25f, 18f, 210f, 1, 1701),
+                ["mc_snd_tech"]      = ("amb_emitters/emt_computer_fan1.wav",          0.26f, 1.00f, 18f, 220f, 1, 1701),
+                ["mc_snd_machine"]   = ("amb_emitters/emt_baggage_belt_loop1.wav",     0.24f, 1.00f, 20f, 240f, 1, 1701),
+                ["mc_snd_vent"]      = ("amb_emitters/emt_ac_vent_blow1.wav",          0.22f, 1.00f, 18f, 210f, 1, 1701)
             };
 
             var neededAliases = new HashSet<string>();
             foreach (var se in mesh.SoundEmitters)
                 if (soundDefs.ContainsKey(se.Alias)) neededAliases.Add(se.Alias);
+            if (neededAliases.Contains("mc_snd_jukebox"))
+            {
+                neededAliases.Add("mc_snd_jukebox_1");
+                neededAliases.Add("mc_snd_jukebox_2");
+                neededAliases.Add("mc_snd_jukebox_3");
+                neededAliases.Add("mc_snd_jukebox_4");
+            }
             if (neededAliases.Count == 0) return packedAliases;
 
             // Collect needed loaded_sound WAVs (type==1) from mp_terminal dump AND IW4x main/*.iwd
@@ -1202,6 +1213,8 @@ namespace Mc2Iw4x.Iw4x
 
         private sealed class CmdLevZone { public Vec3 Min, Max; public float LiftVel; public int DurationMs; }
         private sealed class CmdDmgZone { public Vec3 Min, Max; public int Damage; }
+        private sealed class CmdSayDef { public string Text; public int TriggerHeadKey = -1; }
+        private sealed class CmdSetBlockDef { public int GroupKey; public string BlockName; public int TriggerHeadKey = -1; }
 
         public static bool HasCommandParticles(MinecraftWorldVolume vol)
         {
@@ -1228,12 +1241,15 @@ namespace Mc2Iw4x.Iw4x
 
         private static void ParseCommandBlocks(MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh,
             out List<CmdLevZone> levZones, out List<CmdDmgZone> dmgZones,
-            out List<CmdParticleDef> particles, out List<CmdPlaySoundDef> playSounds)
+            out List<CmdParticleDef> particles, out List<CmdPlaySoundDef> playSounds,
+            out List<CmdSayDef> cmdSays, out List<CmdSetBlockDef> cmdSetBlocks)
         {
             levZones = new List<CmdLevZone>();
             dmgZones = new List<CmdDmgZone>();
             particles = new List<CmdParticleDef>();
             playSounds = new List<CmdPlaySoundDef>();
+            cmdSays = new List<CmdSayDef>();
+            cmdSetBlocks = new List<CmdSetBlockDef>();
             if (vol?.CommandBlocks == null || vol.CommandBlocks.Count == 0) return;
 
             var linkedImpulseHeads = new HashSet<int>();
@@ -1398,11 +1414,36 @@ namespace Mc2Iw4x.Iw4x
                         { dup = true; break; }
                     }
                     if (!dup) playSounds.Add(sDef);
+                    continue;
+                }
+
+                // 5. /say <message> (button/plate-triggered HUD message!)
+                if (isLinkedImpulse)
+                {
+                    var mSay = Regex.Match(cmd, @"(?:^|\brun\s+)say\s+(.+)$", RegexOptions.IgnoreCase);
+                    if (mSay.Success)
+                    {
+                        string msg = mSay.Groups[1].Value.Trim();
+                        if (!string.IsNullOrEmpty(msg))
+                            cmdSays.Add(new CmdSayDef { Text = msg, TriggerHeadKey = triggerHeadKey });
+                        continue;
+                    }
+
+                    // 6. /setblock <x> <y> <z> <block> (button/plate-triggered dynamic block toggle!)
+                    if (WorldMesher.TryParseSetBlock(cmd, cb.Mx, cb.My, cb.Mz, WX, WY, WZ, out int stx, out int sty, out int stz, out string sbName))
+                    {
+                        cmdSetBlocks.Add(new CmdSetBlockDef
+                        {
+                            GroupKey = vol.BlockKey(stx, sty, stz),
+                            BlockName = sbName,
+                            TriggerHeadKey = triggerHeadKey
+                        });
+                    }
                 }
             }
         }
 
-        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleDef> cmdParticles, List<CmdPlaySoundDef> cmdSounds)
+        private static void WriteScriptsAndMetadata(MapBuildConfig cfg, MinecraftWorldVolume vol, WorldMesher mesher, MeshBuildResult mesh, string mapName, string modSrc, string zoneSource, string userMapDir, List<string> customSounds, List<CmdLevZone> cmdLevZones, List<CmdDmgZone> cmdDmgZones, List<CmdParticleDef> cmdParticles, List<CmdPlaySoundDef> cmdSounds, List<CmdSayDef> cmdSays, List<CmdSetBlockDef> cmdSetBlocks)
         {
             var weatherSpots = new StringBuilder();
             if (cfg.EnableSnowFx || cfg.EnableRainFx)
@@ -1575,15 +1616,30 @@ namespace Mc2Iw4x.Iw4x
             }
             if (mesh.SoundEmitters.Count > 0)
             {
+                bool hasJukebox = mesh.SoundEmitters.Any(se => se.Alias == "mc_snd_jukebox");
                 lavaFunc.AppendLine("\nstartBlockSounds()");
                 lavaFunc.AppendLine("{");
                 lavaFunc.AppendLine("    wait 0.5;");
+                if (hasJukebox)
+                {
+                    lavaFunc.AppendLine("    jbTracks = [];");
+                    lavaFunc.AppendLine("    jbTracks[0] = \"mc_snd_jukebox\";");
+                    lavaFunc.AppendLine("    jbTracks[1] = \"mc_snd_jukebox_1\";");
+                    lavaFunc.AppendLine("    jbTracks[2] = \"mc_snd_jukebox_2\";");
+                    lavaFunc.AppendLine("    jbTracks[3] = \"mc_snd_jukebox_3\";");
+                    lavaFunc.AppendLine("    jbTracks[4] = \"mc_snd_jukebox_4\";");
+                }
                 for (int i = 0; i < mesh.SoundEmitters.Count; i++)
                 {
                     var se = mesh.SoundEmitters[i];
-                    lavaFunc.AppendLine(string.Format(Inv,
-                        "    e = spawn( \"script_origin\", ({0:F1}, {1:F1}, {2:F1}) ); e playLoopSound( \"{3}\" );",
-                        se.Pos.X, se.Pos.Y, se.Pos.Z, se.Alias));
+                    if (se.Alias == "mc_snd_jukebox")
+                        lavaFunc.AppendLine(string.Format(Inv,
+                            "    e = spawn( \"script_origin\", ({0:F1}, {1:F1}, {2:F1}) ); e playLoopSound( jbTracks[ randomInt( jbTracks.size ) ] );",
+                            se.Pos.X, se.Pos.Y, se.Pos.Z));
+                    else
+                        lavaFunc.AppendLine(string.Format(Inv,
+                            "    e = spawn( \"script_origin\", ({0:F1}, {1:F1}, {2:F1}) ); e playLoopSound( \"{3}\" );",
+                            se.Pos.X, se.Pos.Y, se.Pos.Z, se.Alias));
                 }
                 lavaFunc.AppendLine("}");
             }
@@ -1674,29 +1730,72 @@ namespace Mc2Iw4x.Iw4x
             if (mesh.DynSubmodels.Count > 0)
             {
                 bool hasRsSnd = customSounds != null && customSounds.Contains("mc_rs_btn_on");
+                bool hasPistonSnd = customSounds != null && customSounds.Contains("mc_rs_piston_out");
                 string hasRsSndStr = hasRsSnd ? "true" : "false";
+                string hasPistonSndStr = hasPistonSnd ? "true" : "false";
                 lavaFunc.AppendLine();
                 lavaFunc.AppendLine("startRedstoneSystem()");
                 lavaFunc.AppendLine("{");
                 lavaFunc.AppendLine("    wait 0.15;");
                 lavaFunc.AppendLine("    movers = [];");
+                lavaFunc.AppendLine("    shafts = [];");
+                lavaFunc.AppendLine("    sbEnts = [];");
+                // Initialize piston_shaft helpers first (hidden until piston extends)
                 for (int d = 0; d < mesh.DynSubmodels.Count; d++)
                 {
                     var dm = mesh.DynSubmodels[d];
-                    if (dm.Kind != "door" && dm.Kind != "trapdoor") continue;
+                    if (dm.Kind != "piston_shaft") continue;
+                    lavaFunc.AppendLine(string.Format(Inv, "    sh = getEnt( \"{0}\", \"targetname\" );", dm.TargetName));
+                    lavaFunc.AppendLine("    if ( isDefined( sh ) ) { sh hide(); sh notSolid(); shafts[" + d + "] = sh; }");
+                }
+                // Initialize /setblock state brushmodels (hide any non-initial states!)
+                var sbIndicesByGroup = new Dictionary<int, List<int>>();
+                var sbIndexByGroupState = new Dictionary<(int, string), int>();
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var dm = mesh.DynSubmodels[d];
+                    if (dm.Kind != "setblock") continue;
+                    if (!sbIndicesByGroup.TryGetValue(dm.SetBlockGroupKey, out var gl)) { gl = new List<int>(); sbIndicesByGroup[dm.SetBlockGroupKey] = gl; }
+                    gl.Add(d);
+                    sbIndexByGroupState[(dm.SetBlockGroupKey, dm.SetBlockStateName)] = d;
+                    lavaFunc.AppendLine(string.Format(Inv, "    sb = getEnt( \"{0}\", \"targetname\" );", dm.TargetName));
+                    lavaFunc.AppendLine("    if ( isDefined( sb ) )");
+                    lavaFunc.AppendLine("    {");
+                    lavaFunc.AppendLine(string.Format(Inv, "        sb.mcClosedMin = ({0:F1}, {1:F1}, {2:F1});", dm.ClosedMin.X, dm.ClosedMin.Y, dm.ClosedMin.Z));
+                    lavaFunc.AppendLine(string.Format(Inv, "        sb.mcClosedMax = ({0:F1}, {1:F1}, {2:F1});", dm.ClosedMax.X, dm.ClosedMax.Y, dm.ClosedMax.Z));
+                    if (!dm.InitiallyVisible)
+                    {
+                        lavaFunc.AppendLine("        sb hide();");
+                        lavaFunc.AppendLine("        sb notSolid();");
+                    }
+                    lavaFunc.AppendLine($"        sbEnts[{d}] = sb;");
+                    lavaFunc.AppendLine("    }");
+                }
+                // Initialize movable submodels (doors, trapdoors, piston_head, piston_block)
+                for (int d = 0; d < mesh.DynSubmodels.Count; d++)
+                {
+                    var dm = mesh.DynSubmodels[d];
+                    if (dm.Kind != "door" && dm.Kind != "trapdoor" && dm.Kind != "piston_head" && dm.Kind != "piston_block") continue;
                     lavaFunc.AppendLine(string.Format(Inv, "    m = getEnt( \"{0}\", \"targetname\" );", dm.TargetName));
                     lavaFunc.AppendLine("    if ( isDefined( m ) )");
                     lavaFunc.AppendLine("    {");
+                    lavaFunc.AppendLine($"        m.mcKind = \"{dm.Kind}\";");
                     lavaFunc.AppendLine(string.Format(Inv, "        m.mcOpenAngles = ({0:F1}, {1:F1}, {2:F1});", dm.OpenAngles.X, dm.OpenAngles.Y, dm.OpenAngles.Z));
+                    lavaFunc.AppendLine("        m.mcClosedPos = m.origin;");
+                    lavaFunc.AppendLine(string.Format(Inv, "        m.mcOpenPos = m.origin + ({0:F2}, {1:F2}, {2:F2});", dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z));
                     lavaFunc.AppendLine($"        m.mcInitOpen = {(dm.InitiallyOpen ? "true" : "false")};");
                     lavaFunc.AppendLine($"        m.mcIsOpen = {(dm.InitiallyOpen ? "true" : "false")};");
                     lavaFunc.AppendLine($"        m.mcIsIron = {(dm.IsIron ? "true" : "false")};");
+                    lavaFunc.AppendLine($"        m.mcIsSticky = {(dm.IsSticky ? "true" : "false")};");
                     lavaFunc.AppendLine($"        m.mcKeepSolidOpen = {(dm.KeepSolidWhenOpen ? "true" : "false")};");
                     lavaFunc.AppendLine(string.Format(Inv, "        m.mcClosedMin = ({0:F1}, {1:F1}, {2:F1});", dm.ClosedMin.X, dm.ClosedMin.Y, dm.ClosedMin.Z));
                     lavaFunc.AppendLine(string.Format(Inv, "        m.mcClosedMax = ({0:F1}, {1:F1}, {2:F1});", dm.ClosedMax.X, dm.ClosedMax.Y, dm.ClosedMax.Z));
                     lavaFunc.AppendLine(string.Format(Inv, "        m.mcOpenMin = ({0:F1}, {1:F1}, {2:F1});", dm.OpenMin.X, dm.OpenMin.Y, dm.OpenMin.Z));
                     lavaFunc.AppendLine(string.Format(Inv, "        m.mcOpenMax = ({0:F1}, {1:F1}, {2:F1});", dm.OpenMax.X, dm.OpenMax.Y, dm.OpenMax.Z));
                     lavaFunc.AppendLine($"        m.mcHasSnd = {hasRsSndStr};");
+                    lavaFunc.AppendLine($"        m.mcHasPistonSnd = {hasPistonSndStr};");
+                    if (dm.Kind == "piston_head" && dm.PairedShaftIdx >= 0)
+                        lavaFunc.AppendLine($"        if ( isDefined( shafts[{dm.PairedShaftIdx}] ) ) m.mcShaft = shafts[{dm.PairedShaftIdx}];");
                     lavaFunc.AppendLine("        m.mcRefCount = 0;");
                     if (dm.InitiallyOpen && !dm.KeepSolidWhenOpen) lavaFunc.AppendLine("        m notSolid();");
                     lavaFunc.AppendLine($"        movers[{d}] = m;");
@@ -1736,18 +1835,62 @@ namespace Mc2Iw4x.Iw4x
                                 cs.Alias, cs.Pos.X, cs.Pos.Y, cs.Pos.Z));
                         }
                     }
-                    lavaFunc.AppendLine("        if ( tgts.size > 0 || fxList.size > 0 || sndList.size > 0 )");
+                    lavaFunc.AppendLine("        sayList = [];");
+                    if (cmdSays != null && dm.LinkedCmdHeadKeys != null && dm.LinkedCmdHeadKeys.Count > 0)
+                    {
+                        foreach (var sy in cmdSays)
+                        {
+                            if (!dm.LinkedCmdHeadKeys.Contains(sy.TriggerHeadKey)) continue;
+                            string safeMsg = sy.Text.Replace("\\", "\\\\").Replace("\"", "'").Replace("\r", "").Replace("\n", " ");
+                            lavaFunc.AppendLine($"        sayList[sayList.size] = \"{safeMsg}\";");
+                        }
+                    }
+                    lavaFunc.AppendLine("        sbList = [];");
+                    if (cmdSetBlocks != null && dm.LinkedCmdHeadKeys != null && dm.LinkedCmdHeadKeys.Count > 0)
+                    {
+                        foreach (var csb in cmdSetBlocks)
+                        {
+                            if (!dm.LinkedCmdHeadKeys.Contains(csb.TriggerHeadKey)) continue;
+                            if (!sbIndicesByGroup.TryGetValue(csb.GroupKey, out var grp)) continue;
+                            lavaFunc.AppendLine("        sba = spawnStruct(); sba.group = [];");
+                            foreach (int gidx in grp)
+                                lavaFunc.AppendLine($"        if ( isDefined( sbEnts[{gidx}] ) ) sba.group[sba.group.size] = sbEnts[{gidx}];");
+                            if (!MaterialCatalog.IsAirLike(csb.BlockName) && sbIndexByGroupState.TryGetValue((csb.GroupKey, csb.BlockName), out int tidx))
+                                lavaFunc.AppendLine($"        if ( isDefined( sbEnts[{tidx}] ) ) sba.target = sbEnts[{tidx}];");
+                            lavaFunc.AppendLine("        sbList[sbList.size] = sba;");
+                        }
+                    }
+                    lavaFunc.AppendLine("        if ( tgts.size > 0 || fxList.size > 0 || sndList.size > 0 || sayList.size > 0 || sbList.size > 0 )");
                     if (dm.Kind == "button")
-                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstoneButtonThink( t, tgts, fxList, sndList, ({0:F2}, {1:F2}, {2:F2}), {3:F2}, {4} );",
+                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstoneButtonThink( t, tgts, fxList, sndList, sayList, sbList, ({0:F2}, {1:F2}, {2:F2}), {3:F2}, {4} );",
                             dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z, dm.HoldSeconds, hasRsSndStr));
                     else
-                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstonePlateThink( t, tgts, fxList, sndList, ({0:F2}, {1:F2}, {2:F2}), ({3:F1}, {4:F1}, {5:F1}), ({6:F1}, {7:F1}, {8:F1}), {9:F2}, {10} );",
+                        lavaFunc.AppendLine(string.Format(Inv, "            thread mcRedstonePlateThink( t, tgts, fxList, sndList, sayList, sbList, ({0:F2}, {1:F2}, {2:F2}), ({3:F1}, {4:F1}, {5:F1}), ({6:F1}, {7:F1}, {8:F1}), {9:F2}, {10} );",
                             dm.OpenMove.X, dm.OpenMove.Y, dm.OpenMove.Z,
                             dm.PlateMin.X, dm.PlateMin.Y, dm.PlateMin.Z,
                             dm.PlateMax.X, dm.PlateMax.Y, dm.PlateMax.Z,
                             dm.HoldSeconds, hasRsSndStr));
                     lavaFunc.AppendLine("    }");
                 }
+                lavaFunc.AppendLine("}");
+                lavaFunc.AppendLine();
+                lavaFunc.AppendLine("mcRedstoneApplySetBlock( sb )");
+                lavaFunc.AppendLine("{");
+                lavaFunc.AppendLine("    for ( j = 0; j < sb.group.size; j++ )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        ent = sb.group[j];");
+                lavaFunc.AppendLine("        ent notify( \"mc_rs_state\" );");
+                lavaFunc.AppendLine("        if ( isDefined( sb.target ) && ent == sb.target )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            ent show();");
+                lavaFunc.AppendLine("            ent thread mcRedstoneResolid( ent.mcClosedMin, ent.mcClosedMax );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        else");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            ent hide();");
+                lavaFunc.AppendLine("            ent notSolid();");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
                 lavaFunc.AppendLine();
                 lavaFunc.AppendLine("mcRedstoneButtonDamageWatch( btn )");
@@ -1764,7 +1907,7 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
                 lavaFunc.AppendLine();
-                lavaFunc.AppendLine("mcRedstoneButtonThink( btn, targets, fxList, sndList, openMove, holdSec, hasSnd )");
+                lavaFunc.AppendLine("mcRedstoneButtonThink( btn, targets, fxList, sndList, sayList, sbList, openMove, holdSec, hasSnd )");
                 lavaFunc.AppendLine("{");
                 lavaFunc.AppendLine("    closedPos = btn.origin;");
                 lavaFunc.AppendLine("    pressedPos = closedPos + openMove;");
@@ -1779,6 +1922,10 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("            playFX( level._effect[ fxList[i].key ], fxList[i].pos, (0, 0, 1) );");
                 lavaFunc.AppendLine("        for ( i = 0; i < sndList.size; i++ )");
                 lavaFunc.AppendLine("            sndList[i].org playSound( sndList[i].alias );");
+                lavaFunc.AppendLine("        for ( i = 0; i < sayList.size; i++ )");
+                lavaFunc.AppendLine("            iPrintLn( sayList[i] );");
+                lavaFunc.AppendLine("        for ( i = 0; i < sbList.size; i++ )");
+                lavaFunc.AppendLine("            mcRedstoneApplySetBlock( sbList[i] );");
                 lavaFunc.AppendLine("        for ( i = 0; i < targets.size; i++ )");
                 lavaFunc.AppendLine("        {");
                 lavaFunc.AppendLine("            targets[i].mcRefCount++;");
@@ -1797,7 +1944,7 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("}");
                 lavaFunc.AppendLine();
-                lavaFunc.AppendLine("mcRedstonePlateThink( plt, targets, fxList, sndList, openMove, mn, mx, holdSec, hasSnd )");
+                lavaFunc.AppendLine("mcRedstonePlateThink( plt, targets, fxList, sndList, sayList, sbList, openMove, mn, mx, holdSec, hasSnd )");
                 lavaFunc.AppendLine("{");
                 lavaFunc.AppendLine("    plt notSolid();");
                 lavaFunc.AppendLine("    upPos = plt.origin;");
@@ -1835,6 +1982,10 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("                    playFX( level._effect[ fxList[i].key ], fxList[i].pos, (0, 0, 1) );");
                 lavaFunc.AppendLine("                for ( i = 0; i < sndList.size; i++ )");
                 lavaFunc.AppendLine("                    sndList[i].org playSound( sndList[i].alias );");
+                lavaFunc.AppendLine("                for ( i = 0; i < sayList.size; i++ )");
+                lavaFunc.AppendLine("                    iPrintLn( sayList[i] );");
+                lavaFunc.AppendLine("                for ( i = 0; i < sbList.size; i++ )");
+                lavaFunc.AppendLine("                    mcRedstoneApplySetBlock( sbList[i] );");
                 lavaFunc.AppendLine("                for ( i = 0; i < targets.size; i++ )");
                 lavaFunc.AppendLine("                {");
                 lavaFunc.AppendLine("                    targets[i].mcRefCount++;");
@@ -1864,6 +2015,41 @@ namespace Mc2Iw4x.Iw4x
                 lavaFunc.AppendLine("    if ( wantOpen == m.mcIsOpen ) return;");
                 lavaFunc.AppendLine("    m.mcIsOpen = wantOpen;");
                 lavaFunc.AppendLine("    m notify( \"mc_rs_state\" );");
+                lavaFunc.AppendLine("    if ( m.mcKind == \"piston_head\" )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        m notSolid();");
+                lavaFunc.AppendLine("        if ( wantOpen )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( m.mcHasPistonSnd ) m playSound( \"mc_rs_piston_out\" );");
+                lavaFunc.AppendLine("            if ( isDefined( m.mcShaft ) ) m.mcShaft show();");
+                lavaFunc.AppendLine("            m moveTo( m.mcOpenPos, 0.12 );");
+                lavaFunc.AppendLine("            m thread mcRedstoneResolid( m.mcOpenMin, m.mcOpenMax );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        else");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            if ( m.mcHasPistonSnd ) m playSound( \"mc_rs_piston_in\" );");
+                lavaFunc.AppendLine("            if ( isDefined( m.mcShaft ) ) m.mcShaft hide();");
+                lavaFunc.AppendLine("            m moveTo( m.mcClosedPos, 0.12 );");
+                lavaFunc.AppendLine("            m thread mcRedstoneResolid( m.mcClosedMin, m.mcClosedMax );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        return;");
+                lavaFunc.AppendLine("    }");
+                lavaFunc.AppendLine("    if ( m.mcKind == \"piston_block\" )");
+                lavaFunc.AppendLine("    {");
+                lavaFunc.AppendLine("        if ( wantOpen )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            m notSolid();");
+                lavaFunc.AppendLine("            m moveTo( m.mcOpenPos, 0.12 );");
+                lavaFunc.AppendLine("            m thread mcRedstoneResolid( m.mcOpenMin, m.mcOpenMax );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        else if ( m.mcIsSticky )");
+                lavaFunc.AppendLine("        {");
+                lavaFunc.AppendLine("            m notSolid();");
+                lavaFunc.AppendLine("            m moveTo( m.mcClosedPos, 0.12 );");
+                lavaFunc.AppendLine("            m thread mcRedstoneResolid( m.mcClosedMin, m.mcClosedMax );");
+                lavaFunc.AppendLine("        }");
+                lavaFunc.AppendLine("        return;");
+                lavaFunc.AppendLine("    }");
                 lavaFunc.AppendLine("    m notSolid();");
                 lavaFunc.AppendLine("    if ( wantOpen )");
                 lavaFunc.AppendLine("    {");

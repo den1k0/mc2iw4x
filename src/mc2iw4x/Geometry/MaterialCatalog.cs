@@ -376,6 +376,105 @@ namespace Mc2Iw4x.Geometry
             return id;
         }
 
+        public int RegisterArmorStandMat()
+        {
+            const string key = "armorstand_wood";
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+            byte[] src = _texLoader.ContainsKey("armorstand_sheet")
+                ? _texLoader.LoadPngRGBAFull("armorstand_sheet", out int w, out int h)
+                : _texLoader.LoadPngRGBA("oak_planks", out w, out h, _warn);
+            if (w <= 0 || h <= 0) { w = 64; h = 64; src = new byte[64 * 64 * 4]; }
+            int dw = 256, dh = 256;
+            byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, dw, dh);
+            long sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (int i = 0; i < src.Length; i += 4)
+                if (src[i + 3] > 32) { sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; cnt++; }
+            if (cnt == 0) cnt = 1;
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dw, dh, up, false);
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = true, IsCutout = true, IsDoubleSided = true, IsGlossy = false,
+                IsSky = false, SurfType = 21,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
+        public int RegisterArmorLayerMat(string armorMat, bool isLeggings, int? dyedRgb)
+        {
+            string m = (armorMat ?? "iron").ToLowerInvariant();
+            int effectiveRgb = dyedRgb ?? (m == "leather" ? 0xA06540 : -1);
+            string key = $"arm_{m}_{(isLeggings ? "l2" : "l1")}{(effectiveRgb >= 0 ? "_" + effectiveRgb.ToString("x6") : "")}";
+            if (_matByKey.TryGetValue(key, out int existing)) return existing;
+
+            string primaryKey = (isLeggings ? "armor_l_" : "armor_h_") + m;
+            string legacyKey = "armor_old_" + (m == "turtle_scute" ? "turtle" : m) + (isLeggings ? "_layer_2" : "_layer_1");
+            string texKey = _texLoader.ContainsKey(primaryKey) ? primaryKey
+                : (_texLoader.ContainsKey(legacyKey) ? legacyKey : null);
+            if (texKey == null) return -1;
+
+            byte[] src = _texLoader.LoadPngRGBAFull(texKey, out int w, out int h);
+            if (w <= 0 || h <= 0) return -1;
+
+            if (effectiveRgb >= 0)
+            {
+                byte tr = (byte)((effectiveRgb >> 16) & 0xFF);
+                byte tg = (byte)((effectiveRgb >> 8) & 0xFF);
+                byte tb = (byte)(effectiveRgb & 0xFF);
+                MinecraftTextureLoader.MultiplyTint(src, tr, tg, tb);
+
+                // Overlay untinted leather_overlay (buckles/straps) on top!
+                string ovPrimary = (isLeggings ? "armor_l_" : "armor_h_") + m + "_overlay";
+                string ovLegacy = "armor_old_" + m + (isLeggings ? "_layer_2_overlay" : "_layer_1_overlay");
+                string ovKey = _texLoader.ContainsKey(ovPrimary) ? ovPrimary
+                    : (_texLoader.ContainsKey(ovLegacy) ? ovLegacy : null);
+                if (ovKey != null)
+                {
+                    byte[] ov = _texLoader.LoadPngRGBAFull(ovKey, out int ow, out int oh);
+                    if (ow == w && oh == h)
+                    {
+                        for (int i = 0; i < src.Length; i += 4)
+                        {
+                            int oa = ov[i + 3];
+                            if (oa > 0)
+                            {
+                                src[i] = (byte)((ov[i] * oa + src[i] * (255 - oa)) / 255);
+                                src[i + 1] = (byte)((ov[i + 1] * oa + src[i + 1] * (255 - oa)) / 255);
+                                src[i + 2] = (byte)((ov[i + 2] * oa + src[i + 2] * (255 - oa)) / 255);
+                                src[i + 3] = (byte)Math.Max(src[i + 3], oa);
+                            }
+                        }
+                    }
+                }
+            }
+
+            long sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (int i = 0; i < src.Length; i += 4)
+                if (src[i + 3] > 32) { sr += src[i]; sg += src[i + 1]; sb += src[i + 2]; cnt++; }
+            if (cnt == 0) cnt = 1;
+
+            int dw = 256, dh = 128;
+            byte[] up = MinecraftTextureLoader.NearestUpscale(src, w, h, dw, dh);
+            string imgName = _prefix + "_" + key;
+            IwiFiles[imgName + ".iwi"] = IwiWriter.BuildIwiRGBA(dw, dh, up, false);
+
+            bool glossy = m == "diamond" || m == "gold" || m == "iron" || m == "netherite" || m == "chainmail" || m == "copper";
+            int id = Materials.Count;
+            Materials.Add(new MatDef
+            {
+                Id = id, Key = key, MatName = "wc/" + imgName, ImageName = imgName,
+                IsTransparent = true, IsCutout = true, IsDoubleSided = true, IsGlossy = glossy,
+                IsSky = false, SurfType = glossy ? 15 : 4,
+                AvgR = (byte)(sr / cnt), AvgG = (byte)(sg / cnt), AvgB = (byte)(sb / cnt)
+            });
+            _matByKey[key] = id;
+            return id;
+        }
+
         public bool HasTexture(string key) => _texLoader.ContainsKey(key);
 
         public int RegisterChestPartMat(string key, string sheetName, bool isTop, int surfType, bool isFront = false)

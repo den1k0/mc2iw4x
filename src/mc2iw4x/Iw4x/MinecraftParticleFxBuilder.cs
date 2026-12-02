@@ -269,13 +269,13 @@ namespace Mc2Iw4x.Iw4x
                 {
                     AtlasKey = "generic", ColBits = 2, RowBits = 1, EntryCount = 8,
                     AtlasBehavior = 0, AtlasFps = 9,
-                    LifeBase = 750, LifeAmp = 350,
-                    SizeStart = 5.4f, SizeEnd = 7.4f, SizeAmp = 1.6f,
-                    VxBase = -0.014f, VxAmp = 0.028f, VyBase = -0.014f, VyAmp = 0.028f, VzBase = 0.022f, VzAmp = 0.032f,
-                    VelEndScale = 0.35f, GravityBase = -0.018f, GravityAmp = 0.008f,
+                    LifeBase = 750, LifeAmp = 300,
+                    SizeStart = 5.0f, SizeEnd = 6.8f, SizeAmp = 1.4f,
+                    VxBase = -0.008f, VxAmp = 0.016f, VyBase = -0.008f, VyAmp = 0.016f, VzBase = 0.024f, VzAmp = 0.024f,
+                    VelEndScale = 0.40f, GravityBase = -0.014f, GravityAmp = 0.006f,
                     R1 = 236, G1 = 240, B1 = 246, A1 = 235,
                     R2 = 225, G2 = 230, B2 = 238, A2 = 20,
-                    ColorJitter = 18, LightingFrac = 110,
+                    ColorJitter = 14, LightingFrac = 110,
                     RateMul = 6.0f, MinIntervalMs = 45, MaxIntervalMs = 150
                 };
             }
@@ -411,17 +411,17 @@ namespace Mc2Iw4x.Iw4x
                 bool pillar = p == "dust_pillar";
                 return new ParticleProfile
                 {
-                    AtlasKey = "generic", ColBits = 2, RowBits = 1, EntryCount = 8,
-                    AtlasBehavior = 0, AtlasFps = 10,
-                    LifeBase = pillar ? 650 : 950, LifeAmp = 300,
-                    SizeStart = 4.5f, SizeEnd = 2.6f, SizeAmp = 1.2f,
-                    VxBase = -0.032f, VxAmp = 0.064f, VyBase = -0.032f, VyAmp = 0.064f,
-                    VzBase = pillar ? 0.075f : -0.015f, VzAmp = pillar ? 0.065f : 0.010f,
-                    VelEndScale = 0.45f, GravityBase = pillar ? 0.34f : 0.12f, GravityAmp = 0.05f,
+                    AtlasKey = "crumb", ColBits = 1, RowBits = 1, EntryCount = 4,
+                    AtlasBehavior = 1, AtlasFps = 0,
+                    LifeBase = pillar ? 520 : 850, LifeAmp = 240,
+                    SizeStart = pillar ? 2.1f : 2.6f, SizeEnd = 1.4f, SizeAmp = 0.6f,
+                    VxBase = -0.012f, VxAmp = 0.024f, VyBase = -0.012f, VyAmp = 0.024f,
+                    VzBase = pillar ? 0.036f : -0.012f, VzAmp = pillar ? 0.030f : 0.010f,
+                    VelEndScale = 0.50f, GravityBase = pillar ? 0.42f : 0.14f, GravityAmp = 0.05f,
                     R1 = br, G1 = bg, B1 = bb, A1 = 235,
                     R2 = br, G2 = bg, B2 = bb, A2 = 20,
-                    ColorJitter = 20, LightingFrac = 110,
-                    RateMul = 5.5f, MinIntervalMs = 55, MaxIntervalMs = 160
+                    ColorJitter = 18, LightingFrac = 120,
+                    RateMul = 5.5f, MinIntervalMs = 65, MaxIntervalMs = 160
                 };
             }
             if (p.Contains("dripping_water") || p.Contains("falling_water") || p.Contains("dripstone_water"))
@@ -491,18 +491,19 @@ namespace Mc2Iw4x.Iw4x
             if (p.Contains("spore_blossom"))
             {
                 bool falling = p.Contains("falling");
+                // Authentic Minecraft SporeBlossomAirProvider: tiny soft olive/moss-green pollen specks (0.32, 0.50, 0.22)
                 return new ParticleProfile
                 {
-                    AtlasKey = "mote", ColBits = 1, RowBits = 1, EntryCount = 4,
+                    AtlasKey = "spore", ColBits = 1, RowBits = 1, EntryCount = 4,
                     AtlasBehavior = 1, AtlasFps = 0,
                     LifeBase = 2400, LifeAmp = 1000,
-                    SizeStart = 2.1f, SizeEnd = 1.7f, SizeAmp = 0.5f,
-                    VxBase = -0.014f, VxAmp = 0.028f, VyBase = -0.014f, VyAmp = 0.028f,
-                    VzBase = falling ? -0.028f : -0.006f, VzAmp = falling ? 0.012f : 0.012f,
+                    SizeStart = 1.55f, SizeEnd = 1.25f, SizeAmp = 0.35f,
+                    VxBase = -0.010f, VxAmp = 0.020f, VyBase = -0.010f, VyAmp = 0.020f,
+                    VzBase = falling ? -0.026f : -0.005f, VzAmp = falling ? 0.010f : 0.010f,
                     VelEndScale = 0.85f, GravityBase = falling ? 0.008f : 0f, GravityAmp = 0.002f,
-                    R1 = 96, G1 = 186, B1 = 84, A1 = 228,
-                    R2 = 82, G2 = 166, B2 = 72, A2 = 0,
-                    ColorJitter = 26, LightingFrac = 60,
+                    R1 = 84, G1 = 132, B1 = 58, A1 = 215,
+                    R2 = 72, G2 = 116, B2 = 48, A2 = 0,
+                    ColorJitter = 14, LightingFrac = 130,
                     RateMul = 5.0f, MinIntervalMs = 55, MaxIntervalMs = 190
                 };
             }
@@ -790,12 +791,68 @@ namespace Mc2Iw4x.Iw4x
                 {
                     Key = "glint", Cols = 1, Rows = 1, CellSize = 64,
                     FrameKeys = new[] { "particle_glint" }
+                },
+                ["spore"] = new AtlasSpec
+                {
+                    Key = "spore", Cols = 2, Rows = 2, CellSize = 64,
+                    FrameKeys = new[] { "__synth_spore_0", "__synth_spore_1", "__synth_spore_2", "__synth_spore_3" }
+                },
+                ["crumb"] = new AtlasSpec
+                {
+                    Key = "crumb", Cols = 2, Rows = 2, CellSize = 64,
+                    FrameKeys = new[] { "__synth_crumb_0", "__synth_crumb_1", "__synth_crumb_2", "__synth_crumb_3" }
                 }
             };
         }
 
         private static byte[] LoadParticleCell(MinecraftTextureLoader texLoader, string frameKey, int cellSize)
         {
+            if (frameKey.StartsWith("__synth_spore_"))
+            {
+                // Crisp Minecraft 8x8 tiny floating pollen/spore dots (2x2 / 3x3 pixel specks)
+                string[][] patterns =
+                {
+                    new[] { "........", "........", "...++...", "..+##+..", "..+##+..", "...++...", "........", "........" },
+                    new[] { "........", "........", "........", "...##...", "...##...", "........", "........", "........" },
+                    new[] { "........", "........", "..+##...", "..###...", "...#+...", "........", "........", "........" },
+                    new[] { "........", "........", "....+...", "...##...", "...##...", "...+....", "........", "........" }
+                };
+                int pi = int.Parse(frameKey.Substring(frameKey.Length - 1)) % patterns.Length;
+                byte[] p8 = new byte[8 * 8 * 4];
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 8; x++)
+                    {
+                        char ch = patterns[pi][y][x];
+                        if (ch == '.') continue;
+                        int idx = (y * 8 + x) * 4;
+                        byte a = (ch == '#') ? (byte)255 : (byte)155;
+                        p8[idx] = 255; p8[idx + 1] = 255; p8[idx + 2] = 255; p8[idx + 3] = a;
+                    }
+                return MinecraftTextureLoader.NearestUpscale(p8, 8, 8, cellSize, cellSize);
+            }
+            if (frameKey.StartsWith("__synth_crumb_"))
+            {
+                // Crisp Minecraft 8x8 block crumb chips (for dust_pillar / falling_dust / block particles)
+                string[][] patterns =
+                {
+                    new[] { "........", "........", "..####..", "..####..", "..####..", "..####..", "........", "........" },
+                    new[] { "........", "........", "..###...", "..####..", "...###..", "........", "........", "........" },
+                    new[] { "........", "........", "...###..", "..###...", "..###...", "........", "........", "........" },
+                    new[] { "........", "........", "........", "..###...", "..###...", "..###...", "........", "........" }
+                };
+                int pi = int.Parse(frameKey.Substring(frameKey.Length - 1)) % patterns.Length;
+                byte[] p8 = new byte[8 * 8 * 4];
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 8; x++)
+                    {
+                        char ch = patterns[pi][y][x];
+                        if (ch == '.') continue;
+                        int idx = (y * 8 + x) * 4;
+                        byte shade = (byte)(215 + ((x * 17 + y * 29 + pi * 13) % 40));
+                        p8[idx] = shade; p8[idx + 1] = shade; p8[idx + 2] = shade; p8[idx + 3] = 255;
+                    }
+                return MinecraftTextureLoader.NearestUpscale(p8, 8, 8, cellSize, cellSize);
+            }
             if (frameKey.StartsWith("__synth_snow_"))
             {
                 // Crisp 8x8 pixel-art Minecraft snowflake patterns
@@ -983,16 +1040,17 @@ namespace Mc2Iw4x.Iw4x
             byte gHi = ClampByte((int)Math.Round(g) + jitter);
             byte bHi = ClampByte((int)Math.Round(b) + jitter);
             byte aHi = aLo;
+            // IW4x FxElemVisualState.color is D3DCOLOR little-endian byte order: [B, G, R, A]!
             return $@"                {{
                     ""base"": {{
-                        ""color"": [{rLo}, {gLo}, {bLo}, {aLo}],
+                        ""color"": [{bLo}, {gLo}, {rLo}, {aLo}],
                         ""rotationDelta"": 0.0,
                         ""rotationTotal"": 0.0,
                         ""size"": [{F(size)}, {F(size)}],
                         ""scale"": 0.0
                     }},
                     ""amplitude"": {{
-                        ""color"": [{rHi}, {gHi}, {bHi}, {aHi}],
+                        ""color"": [{bHi}, {gHi}, {rHi}, {aHi}],
                         ""rotationDelta"": 0.0,
                         ""rotationTotal"": 0.0,
                         ""size"": [{F(sizeAmp)}, {F(sizeAmp)}],
@@ -1065,7 +1123,7 @@ namespace Mc2Iw4x.Iw4x
                     intervalMs = Math.Max(safeFloor, Math.Min(prof.MaxIntervalMs, raw20Hz));
                 }
 
-                float spdVel = (!isFixedMarker && cp.Speed > 0.001f) ? Math.Min(0.28f, cp.Speed * 0.45f) : 0f;
+                float spdVel = (!isFixedMarker && cp.Speed > 0.001f) ? Math.Min(0.11f, cp.Speed * 0.075f) : 0f;
                 float vxBase, vxAmp, vyBase, vyAmp, vzBase, vzAmp;
                 if (isFixedMarker)
                 {
