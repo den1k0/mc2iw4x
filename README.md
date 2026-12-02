@@ -2,26 +2,51 @@
 
 **Minecraft Structure (`.nbt` / `.mcfunction`) to IW4x (Call of Duty: Modern Warfare 2) Multiplayer Map Porter**
 
-`mc2iw4x` is a Windows **.NET 8 Desktop GUI + CLI** tool that converts Minecraft `.nbt` structure files (single pieces or multi-piece datapack layouts via `.mcfunction`) directly into complete, playable **IW4x** multiplayer maps using authentic textures extracted straight from your local Minecraft client `.jar`.
+`mc2iw4x` is a Windows **.NET 8 Desktop GUI + CLI** tool that converts Minecraft `.nbt` structure files (single pieces or multi-piece datapack layouts via `.mcfunction`, supporting both classic `1.21.x` and newer `26.x` NBT schemas) directly into complete, playable **IW4x** multiplayer maps using authentic textures and audio extracted straight from your local Minecraft installation.
 
 ---
 
 ## Features
 
-- **Authentic Minecraft Textures**: Extracts `block/`, `entity/chest/`, `entity/signs/`, and `entity/signs/hanging/` PNGs directly from your Minecraft client `.jar` (tested with `1.21.10`), packs crisp nearest-neighbor `IWi v8` textures with alpha-weighted mipmaps into `<map>.iwd`.
+### Authentic Minecraft Visuals & Lighting
+- **Direct JAR Texture Extraction**: Extracts `block/`, `item/`, `particle/`, `font/ascii.png`, `painting/`, `entity/chest/`, `entity/signs/`, `entity/banner/`, `entity/bed/`, `entity/shulker/`, `entity/decorated_pot/`, `entity/armorstand/`, and `entity/equipment/humanoid*` PNGs straight from your local Minecraft client `.jar`, packing crisp nearest-neighbor `IWi v8` textures into `<map>.iwd`.
+- **3D Voxel Skylight & Colored Block Lighting**: Propagates skylight and colored block-light emission (torches, lanterns, lava, redstone lamps, glowstone, froglights, sea lanterns, campfires, etc.) into vertex lighting.
 - **1:1 Minecraft Block Geometry**:
   - Greedy-merged BSP collision with semantic IW4 surface sounds (snow, ice, wood, metal, stone, dirt, foliage, glass, water) and climbable `SURF_LADDER` ladders.
-  - All 5 stair shapes (`straight`, `outer_left`, `outer_right`, `inner_left`, `inner_right`) across top/bottom halves & all 4 facings.
-  - Exact `facing + hinge + open` 3D doors with solid collision, trapdoors, slabs, multi-layer snow, `15/16` dirt paths, horizontal logs/hay bales/barrels, flowing water levels, and translucent/cutout glass.
-  - True 3D `2px`-thick extruded iron bars with 1:1 UVs, NBT-connected fences & stone walls, chests (`normal`, `trapped`, `ender`), lanterns, chains, standing/tilted wall torches, wall/floor/ceiling buttons, oriented levers, tripwire hooks, campfires, dripstone, amethyst clusters, end rods, rails, and furniture.
-- **Readable Minecraft Signs**: Renders `front_text` / `back_text` (including glowing outline halo and color) onto authentic Minecraft `entity/signs/*.png` and `entity/signs/hanging/*.png` boards using a crisp 5×7 blocky pixel bitmap font.
-- **Playable Multiplayer Modes**:
-  - Auto-generates TDM, FFA, Domination, and Search & Destroy spawns plus native brush-based SnD Bomb Sites A & B and Care Package collision (`*1..*6`).
-  - Reads optional NBT marker entities (`witherspawn`, `piglinspawn`, `spawn`, `bombplant`) or falls back automatically to walkable open ground.
+  - All 5 stair shapes (`straight`, `outer_left`, `outer_right`, `inner_left`, `inner_right`), slabs, walls, fences, 3D extruded iron bars & glass panes, carpets, multi-layer snow, `15/16` dirt paths, horizontal logs/pillars/barrels, 6-way oriented shulker boxes, extended pistons, flowing & intrinsically waterlogged blocks (`waterlogged`, kelp, seagrass, bubble columns), and tinted/cutout glass.
+  - Detailed props: chests (`normal`, `trapped`, `ender`), lanterns, chains, standing & tilted wall torches, lightning rods, decorated pots (with authentic pottery sherds), potted flowers, sunflowers, campfires, dripstone, amethyst clusters, end rods, rails, and beds.
+- **Signs, Banners & Paintings**:
+  - Readable signs (`front_text` / `back_text`, dye colors, glowing outline) on regular & hanging sign boards.
+  - Layered Minecraft banners (`Patterns`) and 3D framed paintings (using `data/minecraft/painting_variant/*.json`).
+
+### Entities & Display Models
+- **Block Displays (`minecraft:block_display`)**: Full quaternion/matrix transform support, recursive `Passengers` (BDStudio multi-part models), and accurate local geometry for buttons, plates, slabs, trapdoors, carpets, rods, and pistons.
+- **Item Displays (`minecraft:item_display`)**: True 3D pixel-extruded 2D item sprites and 3D block items with accurate `ItemDisplayRenderer` orientation.
+- **Text Displays (`minecraft:text_display`)**: Rendered with Minecraft's authentic `font/ascii.png` blocky pixel bitmap font, supporting colors, backgrounds, alignment, bold, italic, and drop shadows.
+- **Armor Stands (`minecraft:armor_stand`)**: Full 3D wooden stand + stone base plate, `ShowArms`, `Small`, `NoBasePlate`, `Invisible`, `Rotation`, limb `Pose` angles, and 64×32 UV-mapped humanoid armor (`equipment` & legacy `ArmorItems`, including dyed leather + overlay, turtle helmet, iron, gold, diamond, netherite, chainmail, and worn block heads).
+
+### Interactive Redstone & Command Blocks
+*(Both can be toggled independently in the GUI or via `--no-redstone` / `--no-cmdblocks`)*
+- **Interactive Redstone**:
+  - Shoot or knife buttons and step on pressure plates to operate hinged doors, crawl-friendly trapdoors, and moving pistons / sticky pistons (pushing up to 12 solid blocks, with sticky retraction).
+  - Authentic Minecraft button, door, and piston sound effects extracted from `.minecraft/assets`.
+  - Stance-aware player-unstuck collision (`mcRedstoneResolid`) so closing doors or moving blocks never trap players.
+- **Command Blocks & Chain Execution**:
+  - **Repeating + Chain Command Blocks** run continuously at 20Hz:
+    - `/particle` with `delta`, `speed`, `count`, `count=0` directional velocity, relative `~` coordinates, custom Minecraft particle sprites (`poof`, `dust_pillar`, `dust`, `spore_blossom_air`, `dripping_water`, `white_ash`, `sculk_soul`, `glow`, `snowflake`, `heart`, `firework`, `block_marker`, stationary `barrier` border markers, etc.).
+    - `/playsound` 20Hz looping audio synthesized from `.minecraft/assets` `.ogg` files.
+    - `/effect give ... levitation` jump-pad / wind-tunnel lift zones and `/damage` hazard zones.
+  - **Regular (Impulse) + Chain Command Blocks** fire on button or pressure-plate activation:
+    - One-shot `/particle` bursts, one-shot `/playsound` effects, `/say` HUD chat messages, and dynamic `/setblock` block placement/removal.
+
+### Atmosphere, Audio & Multiplayer Modes
+- **Weather, Skyboxes & Biomes**: Outdoor-culled falling snow (`mp_subbase`) and rain (`mp_underpass`) using a generated `$outdoor` roof heightmap so precipitation never clips indoors; 5 biome tints, 6 weather presets, 14 IW4x skybox presets, and 15 faction presets.
+- **3D Block Soundscape**: Spatially clustered ambient audio for jukeboxes (randomized multi-track radio pool with proximity deduplication), campfires, lava, water, stonecutters, lanterns, beehives, brewing stands, and arcane/tech blocks.
+- **Full IW4x Multiplayer Support**:
+  - Auto-generates TDM, FFA, Domination, Headquarters/KOTH, Sabotage, CTF, and Search & Destroy entities plus care package collision.
+  - Automatically matches SnD Bomb Sites `A` and `B` to nearby `"A"` / `"B"` signs and text displays.
   - Generates correctly oriented `512×512` `compass_map_<map>` minimap and `loadscreen_<map>`.
-- **Atmosphere & ZoneBuilder Automation**:
-  - Optional winter snow ambient FX (from `mp_derail`), winter wind audio, and distance fog presets.
-  - Runs `iw4x.exe -zonebuilder` with automatic `localization.txt` overflow protection, installs `<map>.ff`, `<map>_load.ff`, `<map>.iwd`, and `<map>.arena` into `usermaps/<map>/`, and cleans up temporary build folders.
+  - Runs `iw4x.exe -zonebuilder` automatically, installs `<map>.ff`, `<map>_load.ff`, `<map>.iwd`, and `<map>.arena` into `usermaps/<map>/`, and cleans up temporary build folders.
 
 ---
 
@@ -29,15 +54,15 @@
 
 - Windows 10/11 + [.NET 8 SDK / Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
 - An **IW4x** installation (`iw4x.exe` with ZoneBuilder support)
-- A local **Minecraft Java Edition** client `.jar` (auto-detected from `%APPDATA%\.minecraft\versions\`)
-- A template map fastfile for world shaders (default: `mp_penton`; optional `mp_derail` for snow FX)
+- A local **Minecraft Java Edition** client `.jar` and `assets/` directory (auto-detected from `%APPDATA%\.minecraft\`)
+- A template map fastfile for world shaders (default: `mp_penton`; optional `mp_subbase` / `mp_underpass` / `mp_terminal` for weather FX and ambient sounds)
 
 ---
 
 ## Building from Source
 
 ```powershell
-dotnet build -c Release
+dotnet build src\mc2iw4x\mc2iw4x.csproj -c Release
 ```
 
 The compiled executable (`mc2iw4x.exe`) will be in `src\mc2iw4x\bin\Release\net8.0-windows\`.
@@ -51,41 +76,71 @@ The compiled executable (`mc2iw4x.exe`) will be in `src\mc2iw4x\bin\Release\net8
 Double-click `mc2iw4x.exe` (or run with no arguments):
 
 1. Verify the auto-detected **IW4x Directory** and **Minecraft JAR**.
-2. Drag & drop one or more `.nbt` structure files (or a `.mcfunction` placement script) into the window.
-3. Choose **Map ID**, **Display Name**, **Biome Tint**, **Weather**, and **Factions**.
+2. Drag & drop `.nbt` structure files, a `.mcfunction` placement script, or a saved `.json` preset into the window.
+3. Configure **Map Metadata**, **Atmosphere & Factions** (Biome, Weather, Skybox, Factions), and **Build & Feature Options** (including interactive redstone & command block toggles).
 4. Click **Build & Install Map** (make sure `iw4x.exe` is closed first).
 5. Launch IW4x and run `/map <your_map_name>`.
 
 ### CLI Mode
 
+> Note: `mc2iw4x.exe` is a WinExe GUI app; to see live CLI console output in PowerShell, invoke `dotnet ...\mc2iw4x.dll`.
+
 ```powershell
 # Single NBT structure
-mc2iw4x.exe --map mp_castle --name "Castle" --nbt C:\maps\castle.nbt
+dotnet src\mc2iw4x\bin\Release\net8.0-windows\mc2iw4x.dll `
+  --map mp_castle --name "Castle" --nbt C:\maps\castle.nbt `
+  --biome "Plains" --weather "Clear Day" --sky "sky_mp_bailout_ft"
 
-# Multi-piece map from .mcfunction + NBT folder
-mc2iw4x.exe --map mp_vokzal --name "Vokzal" `
-  --mcfunction "C:\...\loadmapvokzal.mcfunction" `
-  --nbt-dir "C:\Users\You\Downloads" `
-  --biome "Snowy Taiga" --weather "Snow (Derail)"
+# Multi-piece map from .mcfunction + NBT folder (with interactive redstone disabled)
+dotnet src\mc2iw4x\bin\Release\net8.0-windows\mc2iw4x.dll `
+  --map mp_cache_pvw --name "Cache PvW" `
+  --mcfunction "C:\...\loadmapcache.mcfunction" `
+  --nbt-dir "C:\...\structure" `
+  --biome "Jungle" --weather "Clear Day" --sky "sky_bigcity_ft" `
+  --allies "us_army" --axis "opforce_urban" --no-redstone
 
 # From a saved JSON preset
-mc2iw4x.exe --config mp_vokzal.mc2iw4x.json
+dotnet src\mc2iw4x\bin\Release\net8.0-windows\mc2iw4x.dll --config mp_vokzal.mc2iw4x.json
 ```
+
+#### CLI Options
+
+| Flag | Description |
+|---|---|
+| `--map <mp_name>` | Output IW4x map name (e.g. `mp_vokzal`) |
+| `--name <display>` | In-game display name |
+| `--iw4x <dir>` | Path to IW4x installation (auto-detected if omitted) |
+| `--jar <client.jar>` | Path to Minecraft client JAR (auto-detected if omitted) |
+| `--template <zone>` | Template IW4x map for world shaders (default: `mp_penton`) |
+| `--nbt <file[@x,y,z]>` | Add an `.nbt` structure with optional block offset (repeatable) |
+| `--mcfunction <file>` | Import multi-piece placements from a `.mcfunction` script |
+| `--nbt-dir <dir>` | Directory containing `.nbt` files referenced by `--mcfunction` |
+| `--scale <units>` | IW4 units per Minecraft block (default: `36`) |
+| `--biome <preset>` | `Snowy Taiga` \| `Plains` \| `Forest` \| `Desert` \| `Jungle` |
+| `--weather <preset>` | `Snow (Derail)` \| `Rain (Underpass)` \| `Overcast Fog` \| `Clear Day` \| `Indoor / Dungeon` \| `None (No FX/Fog)` |
+| `--sky <preset\|image>` | Skybox preset label or IW4x sky image name (e.g. `sky_bigcity_ft`) |
+| `--allies <char>` / `--axis <char>` | IW4x faction character sets (e.g. `us_army`, `opforce_urban`) |
+| `--mirror-x` | Mirror map horizontally along X axis |
+| `--no-redstone` | Disable interactive redstone (buttons, plates, doors, trapdoors, pistons) |
+| `--no-cmdblocks` | Disable command blocks (particles, playsound, `/say`, `/setblock`, levitation) |
+| `--no-compile` | Generate IW4x source files and `.iwd` without running ZoneBuilder |
+| `--keep-temp` | Keep temporary build folders after compiling |
 
 ---
 
 ## Optional NBT Marker Tags
 
-If your Minecraft map includes `minecraft:marker` entities with these tags, `mc2iw4x` places spawns and SnD objectives automatically:
+If your Minecraft map includes `minecraft:marker` entities with these tags, `mc2iw4x` places spawns and objectives automatically:
 
 | NBT Marker Tag | IW4x Role |
 |---|---|
-| `witherspawn` | Defenders / Allies start spawn anchor |
-| `piglinspawn` | Attackers / Axis start spawn anchor & SnD bomb pickup |
+| `witherspawn` / `ctspawn` | Defenders / Allies start spawn anchor |
+| `piglinspawn` / `tspawn` | Attackers / Axis start spawn anchor & SnD bomb pickup |
 | `spawn` | Dynamic TDM / DM / DOM spawn point |
-| `bombplant` | Search & Destroy Bomb Site (`_a` / `_b`) |
+| `bombplant` | Search & Destroy Bomb Site (`_a` / `_b`, matched to nearby `"A"` / `"B"` signs) |
+| `hardpoint` | Domination flags (`_a`, `_b`, `_c`) & Headquarters/KOTH radio points |
 
-If no markers exist in the `.nbt`, `mc2iw4x` automatically picks open walkable locations across the map.
+If no markers exist in the `.nbt`, `mc2iw4x` automatically selects open walkable locations across the map.
 
 ---
 
