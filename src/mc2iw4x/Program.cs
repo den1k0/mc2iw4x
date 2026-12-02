@@ -39,6 +39,10 @@ namespace Mc2Iw4x
 
             string mcFunctionPath = null;
             string nbtSearchDir = null;
+            string worldDir = null;
+            string worldDim = "Overworld";
+            string chunksSpec = null;
+            string yRangeSpec = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -93,6 +97,18 @@ namespace Mc2Iw4x
                     case "--nbt-dir":
                         nbtSearchDir = next();
                         break;
+                    case "--world":
+                        worldDir = next();
+                        break;
+                    case "--dim":
+                        worldDim = next();
+                        break;
+                    case "--chunks":
+                        chunksSpec = next();
+                        break;
+                    case "--yrange":
+                        yRangeSpec = next();
+                        break;
                     case "--nbt":
                         {
                             string spec = next();
@@ -142,6 +158,70 @@ namespace Mc2Iw4x
                 cfg.Placements.AddRange(parsed);
             }
 
+            if (!string.IsNullOrEmpty(worldDir))
+            {
+                if (!Directory.Exists(worldDir))
+                {
+                    Console.Error.WriteLine("[ERROR] Minecraft world directory not found: " + worldDir);
+                    return 1;
+                }
+                if (string.IsNullOrEmpty(chunksSpec))
+                {
+                    Console.Error.WriteLine("[ERROR] --world requires --chunks <minX,minZ,maxX,maxZ>");
+                    return 1;
+                }
+                string[] cp = chunksSpec.Split(',');
+                if (cp.Length != 4)
+                {
+                    Console.Error.WriteLine("[ERROR] --chunks must be 4 comma-separated chunk coordinates: minX,minZ,maxX,maxZ");
+                    return 1;
+                }
+                int cx0 = int.Parse(cp[0].Trim());
+                int cz0 = int.Parse(cp[1].Trim());
+                int cx1 = int.Parse(cp[2].Trim());
+                int cz1 = int.Parse(cp[3].Trim());
+
+                var dims = AnvilWorldReader.DiscoverDimensions(worldDir);
+                if (dims.Count == 0)
+                {
+                    Console.Error.WriteLine("[ERROR] No Anvil region folders found inside world: " + worldDir);
+                    return 1;
+                }
+                var dim = dims.Find(d => string.Equals(d.Label, worldDim, StringComparison.OrdinalIgnoreCase))
+                       ?? dims.Find(d => d.Label.IndexOf(worldDim, StringComparison.OrdinalIgnoreCase) >= 0
+                                      || (d.RegionDir != null && d.RegionDir.IndexOf(worldDim, StringComparison.OrdinalIgnoreCase) >= 0))
+                       ?? dims[0];
+
+                int minY = -64, maxY = 320;
+                bool autoTrimY = true;
+                if (!string.IsNullOrEmpty(yRangeSpec))
+                {
+                    string[] yp = yRangeSpec.Split(',');
+                    if (yp.Length == 2)
+                    {
+                        minY = Math.Min(int.Parse(yp[0].Trim()), int.Parse(yp[1].Trim()));
+                        maxY = Math.Max(int.Parse(yp[0].Trim()), int.Parse(yp[1].Trim()));
+                        autoTrimY = false;
+                    }
+                }
+
+                cfg.WorldSelection = new WorldRegionSelection
+                {
+                    WorldDir = worldDir,
+                    WorldName = Path.GetFileName(worldDir.TrimEnd('\\', '/')),
+                    RegionDir = dim.RegionDir,
+                    EntitiesDir = dim.EntitiesDir,
+                    DimensionLabel = dim.Label,
+                    ChunkMinX = Math.Min(cx0, cx1),
+                    ChunkMaxX = Math.Max(cx0, cx1),
+                    ChunkMinZ = Math.Min(cz0, cz1),
+                    ChunkMaxZ = Math.Max(cz0, cz1),
+                    MinY = minY,
+                    MaxY = maxY,
+                    AutoTrimY = autoTrimY
+                };
+            }
+
             try
             {
                 var pipeline = new MapPortPipeline();
@@ -173,6 +253,10 @@ Options:
   --nbt <file[@x,y,z]>     Add an .nbt structure piece with optional block offset (repeatable)
   --mcfunction <file>      Import multi-piece placements from a structure_block .mcfunction
   --nbt-dir <dir>          Directory containing .nbt files referenced by --mcfunction
+  --world <save_dir>       Export chunks directly from a Minecraft Anvil world save folder
+  --dim <name>             World dimension (default: Overworld; e.g. ""The Nether"", ""The End"")
+  --chunks <x0,z0,x1,z1>   Inclusive chunk rectangle to export from --world
+  --yrange <minY,maxY>     Optional explicit Y block range for --world (disables auto-trim)
   --scale <units>          IW4 units per Minecraft block (default: 36)
   --biome <preset>         Snowy Taiga | Plains | Forest | Desert | Jungle
   --weather <preset>       ""Snow (Derail)"" | ""Rain (Underpass)"" | ""Overcast Fog"" | ""Clear Day"" | ""Indoor / Dungeon"" | ""None (No FX/Fog)""

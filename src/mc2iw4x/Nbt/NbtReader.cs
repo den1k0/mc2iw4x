@@ -66,13 +66,18 @@ namespace Mc2Iw4x.Nbt
         public static Dictionary<string, object> ReadFile(string path)
         {
             byte[] raw = File.ReadAllBytes(path);
+            return ReadFromBytes(raw, path);
+        }
+
+        public static Dictionary<string, object> ReadFromBytes(byte[] raw, string label = "memory")
+        {
             bool isGzip = raw.Length >= 2 && raw[0] == 0x1F && raw[1] == 0x8B;
             using (var ms = new MemoryStream(raw))
             using (Stream s = isGzip ? (Stream)new GZipStream(ms, CompressionMode.Decompress) : ms)
             {
                 var r = new NbtReader(s);
                 byte rt = r._br.ReadByte();
-                if (rt != 10) throw new InvalidDataException("NBT root is not TAG_Compound in " + path);
+                if (rt != 10) throw new InvalidDataException("NBT root is not TAG_Compound in " + label);
                 r.RStr();
                 return (Dictionary<string, object>)r.ReadPayload(10);
             }
@@ -97,10 +102,11 @@ namespace Mc2Iw4x.Nbt
             return s.Trim();
         }
 
-        private static BlockState ParseBlockState(Dictionary<string, object> pd)
+        public static BlockState ParseBlockState(Dictionary<string, object> pd)
         {
             string bname = pd.ContainsKey("Name") ? pd["Name"].ToString()
-                : (pd.ContainsKey("id") ? pd["id"].ToString() : "minecraft:air");
+                : (pd.ContainsKey("id") ? pd["id"].ToString()
+                : (pd.ContainsKey("") ? pd[""].ToString() : "minecraft:air"));
             var bs = new BlockState
             {
                 Name = bname,
@@ -252,90 +258,7 @@ namespace Mc2Iw4x.Nbt
                     if (bd.ContainsKey("nbt"))
                     {
                         var bnbt = (Dictionary<string, object>)bd["nbt"];
-                        if (bnbt.ContainsKey("front_text") || bnbt.ContainsKey("back_text") || bnbt.ContainsKey("Text1"))
-                        {
-                            var sd = new SignData();
-                            Action<string, string[], Action<string>, Action<bool>> parseFace = (k, linesArr, setCol, setGlow) =>
-                            {
-                                if (!bnbt.ContainsKey(k)) return;
-                                var ft = (Dictionary<string, object>)bnbt[k];
-                                if (ft.ContainsKey("color")) setCol(ft["color"].ToString());
-                                if (ft.ContainsKey("has_glowing_text")) setGlow(Convert.ToInt32(ft["has_glowing_text"]) != 0);
-                                if (ft.ContainsKey("messages"))
-                                {
-                                    var msgs = (List<object>)ft["messages"];
-                                    for (int mi = 0; mi < Math.Min(4, msgs.Count); mi++)
-                                        linesArr[mi] = CleanSignLine(msgs[mi].ToString());
-                                }
-                            };
-                            parseFace("front_text", sd.FrontLines, c => sd.FrontColor = c, g => sd.FrontGlow = g);
-                            parseFace("back_text", sd.BackLines, c => sd.BackColor = c, g => sd.BackGlow = g);
-                            // Legacy pre-1.20 sign format (Text1..Text4)
-                            if (bnbt.ContainsKey("Text1"))
-                            {
-                                for (int ti = 0; ti < 4; ti++)
-                                    if (bnbt.ContainsKey("Text" + (ti + 1)))
-                                        sd.FrontLines[ti] = CleanSignLine(bnbt["Text" + (ti + 1)].ToString());
-                                if (bnbt.ContainsKey("Color")) sd.FrontColor = bnbt["Color"].ToString();
-                                if (bnbt.ContainsKey("GlowingText")) sd.FrontGlow = Convert.ToInt32(bnbt["GlowingText"]) != 0;
-                            }
-                            vol.SignDataMap[vol.BlockKey(gx, gy, gz)] = sd;
-                        }
-                        if (bnbt.ContainsKey("patterns") || bnbt.ContainsKey("Patterns"))
-                        {
-                            var bdata = new BannerData();
-                            if (bnbt.ContainsKey("patterns") && bnbt["patterns"] is List<object> plist)
-                            {
-                                foreach (var po2 in plist)
-                                {
-                                    if (po2 is Dictionary<string, object> pd2)
-                                    {
-                                        string pat = pd2.ContainsKey("pattern") ? pd2["pattern"].ToString() : null;
-                                        string col = pd2.ContainsKey("color") ? pd2["color"].ToString() : "white";
-                                        if (!string.IsNullOrEmpty(pat)) bdata.Patterns.Add(new BannerPatternLayer { Pattern = pat, Color = col });
-                                    }
-                                }
-                            }
-                            if (bnbt.ContainsKey("Patterns") && bnbt["Patterns"] is List<object> legacyList)
-                            {
-                                foreach (var po2 in legacyList)
-                                {
-                                    if (po2 is Dictionary<string, object> pd2)
-                                    {
-                                        string pat = pd2.ContainsKey("Pattern") ? pd2["Pattern"].ToString() : null;
-                                        string col = pd2.ContainsKey("Color") ? Mc2Iw4x.Textures.BannerRenderer.ColorFromLegacyId(Convert.ToInt32(pd2["Color"])) : "white";
-                                        if (!string.IsNullOrEmpty(pat)) bdata.Patterns.Add(new BannerPatternLayer { Pattern = pat, Color = col });
-                                    }
-                                }
-                            }
-                            if (bdata.Patterns.Count > 0)
-                                vol.BannerDataMap[vol.BlockKey(gx, gy, gz)] = bdata;
-                        }
-                        if (bnbt.ContainsKey("Command") && bnbt["Command"] != null)
-                        {
-                            string cmd = bnbt["Command"].ToString().Trim();
-                            if (!string.IsNullOrEmpty(cmd))
-                            {
-                                string cbType = (bstate.Name == "minecraft:repeating_command_block") ? "repeating"
-                                    : (bstate.Name == "minecraft:chain_command_block" ? "chain" : "impulse");
-                                bool isAuto = bnbt.ContainsKey("auto") && Convert.ToInt32(bnbt["auto"]) != 0;
-                                vol.CommandBlocks.Add(new CommandBlockInfo
-                                {
-                                    Mx = gx, My = gy, Mz = gz,
-                                    Command = cmd,
-                                    BlockType = cbType,
-                                    Facing = string.IsNullOrEmpty(bstate.Facing) ? "up" : bstate.Facing,
-                                    Auto = isAuto
-                                });
-                            }
-                        }
-                        if (bnbt.ContainsKey("sherds") && bnbt["sherds"] is List<object> sherdList && sherdList.Count > 0)
-                        {
-                            var dpd = new DecoratedPotData();
-                            for (int si = 0; si < Math.Min(4, sherdList.Count); si++)
-                                dpd.Sherds[si] = sherdList[si]?.ToString();
-                            vol.DecoratedPotMap[vol.BlockKey(gx, gy, gz)] = dpd;
-                        }
+                        ParseBlockEntityNbt(bnbt, gx, gy, gz, bstate, vol);
                     }
                 }
 
@@ -390,7 +313,93 @@ namespace Mc2Iw4x.Nbt
                 dst = new[] { (float)Convert.ToDouble(list[0]), (float)Convert.ToDouble(list[1]), (float)Convert.ToDouble(list[2]) };
         }
 
-        private static void ParseEntityCompound(Dictionary<string, object> nbt, float ex, float ey, float ez, MinecraftWorldVolume vol, int depth)
+        public static void ParseBlockEntityNbt(Dictionary<string, object> bnbt, int gx, int gy, int gz, BlockState bstate, MinecraftWorldVolume vol)
+        {
+            if (bnbt == null) return;
+            if (bnbt.ContainsKey("front_text") || bnbt.ContainsKey("back_text") || bnbt.ContainsKey("Text1"))
+            {
+                var sd = new SignData();
+                Action<string, string[], Action<string>, Action<bool>> parseFace = (k, linesArr, setCol, setGlow) =>
+                {
+                    if (!bnbt.ContainsKey(k) || !(bnbt[k] is Dictionary<string, object> ft)) return;
+                    if (ft.ContainsKey("color")) setCol(ft["color"].ToString());
+                    if (ft.ContainsKey("has_glowing_text")) setGlow(Convert.ToInt32(ft["has_glowing_text"]) != 0);
+                    if (ft.ContainsKey("messages") && ft["messages"] is List<object> msgs)
+                    {
+                        for (int mi = 0; mi < Math.Min(4, msgs.Count); mi++)
+                            linesArr[mi] = CleanSignLine(msgs[mi]?.ToString() ?? "");
+                    }
+                };
+                parseFace("front_text", sd.FrontLines, c => sd.FrontColor = c, g => sd.FrontGlow = g);
+                parseFace("back_text", sd.BackLines, c => sd.BackColor = c, g => sd.BackGlow = g);
+                if (bnbt.ContainsKey("Text1"))
+                {
+                    for (int ti = 0; ti < 4; ti++)
+                        if (bnbt.ContainsKey("Text" + (ti + 1)))
+                            sd.FrontLines[ti] = CleanSignLine(bnbt["Text" + (ti + 1)]?.ToString() ?? "");
+                    if (bnbt.ContainsKey("Color")) sd.FrontColor = bnbt["Color"].ToString();
+                    if (bnbt.ContainsKey("GlowingText")) sd.FrontGlow = Convert.ToInt32(bnbt["GlowingText"]) != 0;
+                }
+                vol.SignDataMap[vol.BlockKey(gx, gy, gz)] = sd;
+            }
+            if (bnbt.ContainsKey("patterns") || bnbt.ContainsKey("Patterns"))
+            {
+                var bdata = new BannerData();
+                if (bnbt.ContainsKey("patterns") && bnbt["patterns"] is List<object> plist)
+                {
+                    foreach (var po2 in plist)
+                    {
+                        if (po2 is Dictionary<string, object> pd2)
+                        {
+                            string pat = pd2.ContainsKey("pattern") ? pd2["pattern"].ToString() : null;
+                            string col = pd2.ContainsKey("color") ? pd2["color"].ToString() : "white";
+                            if (!string.IsNullOrEmpty(pat)) bdata.Patterns.Add(new BannerPatternLayer { Pattern = pat, Color = col });
+                        }
+                    }
+                }
+                if (bnbt.ContainsKey("Patterns") && bnbt["Patterns"] is List<object> legacyList)
+                {
+                    foreach (var po2 in legacyList)
+                    {
+                        if (po2 is Dictionary<string, object> pd2)
+                        {
+                            string pat = pd2.ContainsKey("Pattern") ? pd2["Pattern"].ToString() : null;
+                            string col = pd2.ContainsKey("Color") ? Mc2Iw4x.Textures.BannerRenderer.ColorFromLegacyId(Convert.ToInt32(pd2["Color"])) : "white";
+                            if (!string.IsNullOrEmpty(pat)) bdata.Patterns.Add(new BannerPatternLayer { Pattern = pat, Color = col });
+                        }
+                    }
+                }
+                if (bdata.Patterns.Count > 0)
+                    vol.BannerDataMap[vol.BlockKey(gx, gy, gz)] = bdata;
+            }
+            if (bnbt.ContainsKey("Command") && bnbt["Command"] != null)
+            {
+                string cmd = bnbt["Command"].ToString().Trim();
+                if (!string.IsNullOrEmpty(cmd))
+                {
+                    string cbType = (bstate.Name == "minecraft:repeating_command_block") ? "repeating"
+                        : (bstate.Name == "minecraft:chain_command_block" ? "chain" : "impulse");
+                    bool isAuto = bnbt.ContainsKey("auto") && Convert.ToInt32(bnbt["auto"]) != 0;
+                    vol.CommandBlocks.Add(new CommandBlockInfo
+                    {
+                        Mx = gx, My = gy, Mz = gz,
+                        Command = cmd,
+                        BlockType = cbType,
+                        Facing = string.IsNullOrEmpty(bstate.Facing) ? "up" : bstate.Facing,
+                        Auto = isAuto
+                    });
+                }
+            }
+            if (bnbt.ContainsKey("sherds") && bnbt["sherds"] is List<object> sherdList && sherdList.Count > 0)
+            {
+                var dpd = new DecoratedPotData();
+                for (int si = 0; si < Math.Min(4, sherdList.Count); si++)
+                    dpd.Sherds[si] = sherdList[si]?.ToString();
+                vol.DecoratedPotMap[vol.BlockKey(gx, gy, gz)] = dpd;
+            }
+        }
+
+        public static void ParseEntityCompound(Dictionary<string, object> nbt, float ex, float ey, float ez, MinecraftWorldVolume vol, int depth)
         {
             if (nbt == null || nbt.Count == 0 || depth > 8) return;
 

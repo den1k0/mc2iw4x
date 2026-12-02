@@ -17,8 +17,9 @@ namespace Mc2Iw4x.Pipeline
             string mapName = MapBuildConfig.SanitizeMapName(cfg.MapName);
             cfg.MapName = mapName;
 
-            if (cfg.Placements == null || cfg.Placements.Count == 0)
-                throw new InvalidOperationException("No .nbt structure placements configured.");
+            bool hasWorldSel = cfg.WorldSelection != null && !string.IsNullOrWhiteSpace(cfg.WorldSelection.RegionDir);
+            if (!hasWorldSel && (cfg.Placements == null || cfg.Placements.Count == 0))
+                throw new InvalidOperationException("No .nbt structure placements or Minecraft world chunk selection configured.");
             if (string.IsNullOrWhiteSpace(cfg.MinecraftJarPath) || !File.Exists(cfg.MinecraftJarPath))
                 throw new FileNotFoundException("Minecraft client JAR not found.", cfg.MinecraftJarPath);
             if (string.IsNullOrWhiteSpace(cfg.Iw4xDir) || !Directory.Exists(cfg.Iw4xDir))
@@ -89,9 +90,18 @@ namespace Mc2Iw4x.Pipeline
             progress?.Invoke(32);
             ct.ThrowIfCancellationRequested();
 
-            // Step 3: Load & assemble NBT structure placements
-            log?.Invoke("[3/6] Reading and assembling Minecraft NBT structure(s)...");
-            var vol = NbtReader.LoadPlacements(cfg.Placements, log);
+            // Step 3: Load Minecraft blocks & entities from World Chunks or NBT structure(s)
+            MinecraftWorldVolume vol;
+            if (hasWorldSel)
+            {
+                log?.Invoke($"[3/6] Reading Minecraft world chunks from '{cfg.WorldSelection.WorldName}' ({cfg.WorldSelection.DimensionLabel})...");
+                vol = AnvilWorldReader.LoadRegion(cfg.WorldSelection, log);
+            }
+            else
+            {
+                log?.Invoke("[3/6] Reading and assembling Minecraft NBT structure(s)...");
+                vol = NbtReader.LoadPlacements(cfg.Placements, log);
+            }
             if (cfg.EnableCommandBlocks && Iw4xMapWriter.HasCommandParticles(vol))
             {
                 string underpassDump = Path.Combine(cfg.Iw4xDir, "userraw", "dump", "mp_underpass");

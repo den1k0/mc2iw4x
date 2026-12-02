@@ -1,12 +1,17 @@
 # mc2iw4x
 
-**Minecraft Structure (`.nbt` / `.mcfunction`) to IW4x (Call of Duty: Modern Warfare 2) Multiplayer Map Porter**
+**Minecraft World & Structure (`.mca` / `.nbt` / `.mcfunction`) to IW4x (Call of Duty: Modern Warfare 2) Multiplayer Map Porter**
 
-`mc2iw4x` is a Windows **.NET 8 Desktop GUI + CLI** tool that converts Minecraft `.nbt` structure files (single pieces or multi-piece datapack layouts via `.mcfunction`, supporting both classic `1.21.x` and newer `26.x` NBT schemas) directly into complete, playable **IW4x** multiplayer maps using authentic textures and audio extracted straight from your local Minecraft installation.
+`mc2iw4x` is a Windows **.NET 8 Desktop GUI + CLI** tool that converts Minecraft builds—either **directly from your Minecraft world saves using the built-in interactive World & Chunk Explorer**, or from `.nbt` structure files & multi-piece `.mcfunction` datapacks (supporting both `1.13–1.21.x` and newer `26.x` Anvil/NBT schemas)—straight into complete, playable **IW4x** multiplayer maps using authentic textures and audio extracted from your local Minecraft installation.
 
 ---
 
 ## Features
+
+### Built-in Minecraft World & Chunk Explorer
+- **Direct Anvil World Export (No `.nbt` Export Needed)**: Automatically scans `%APPDATA%\.minecraft\saves` (or any custom saves folder) with world icons, timestamps, and dimension detection (Overworld, The Nether, The End, and custom dimensions across both classic `region/` and Minecraft `26.x` `dimensions/<ns>/<dim>/region/` layouts).
+- **Interactive Top-Down Chunk Map**: Live terrain preview with height shading, smooth cursor-anchored mouse-wheel zoom, right/middle-drag panning, spawn point marker, hover block/chunk coordinates, and click-and-drag rectangular chunk selection.
+- **Y-Range & Auto-Trim**: Export full vertical slices or custom `Min Y..Max Y` ranges with automatic empty void & sky-air trimming, plus full block-entity (`signs`, `command_blocks`, `banners`, `chests`, `pots`, `jukeboxes`) and `entities/r.X.Z.mca` entity (`block_display`, `item_display`, `text_display`, `armor_stand`, `painting`, `marker`) extraction.
 
 ### Authentic Minecraft Visuals & Lighting
 - **Direct JAR Texture Extraction**: Extracts `block/`, `item/`, `particle/`, `font/ascii.png`, `painting/`, `entity/chest/`, `entity/signs/`, `entity/banner/`, `entity/bed/`, `entity/shulker/`, `entity/decorated_pot/`, `entity/armorstand/`, and `entity/equipment/humanoid*` PNGs straight from your local Minecraft client `.jar`, packing crisp nearest-neighbor `IWi v8` textures into `<map>.iwd`.
@@ -76,7 +81,7 @@ The compiled executable (`mc2iw4x.exe`) will be in `src\mc2iw4x\bin\Release\net8
 Double-click `mc2iw4x.exe` (or run with no arguments):
 
 1. Verify the auto-detected **IW4x Directory** and **Minecraft JAR**.
-2. Drag & drop `.nbt` structure files, a `.mcfunction` placement script, or a saved `.json` preset into the window.
+2. Click **Browse MC World...** to open the **World & Chunk Explorer**, pick a Minecraft save & dimension, drag a chunk rectangle on the live top-down map, and click **Use Selected Chunks** — *or* drag & drop `.nbt` structure files, a `.mcfunction` placement script, or a saved `.json` preset into the window.
 3. Configure **Map Metadata**, **Atmosphere & Factions** (Biome, Weather, Skybox, Factions), and **Build & Feature Options** (including interactive redstone & command block toggles).
 4. Click **Build & Install Map** (make sure `iw4x.exe` is closed first).
 5. Launch IW4x and run `/map <your_map_name>`.
@@ -86,6 +91,12 @@ Double-click `mc2iw4x.exe` (or run with no arguments):
 > Note: `mc2iw4x.exe` is a WinExe GUI app; to see live CLI console output in PowerShell, invoke `dotnet ...\mc2iw4x.dll`.
 
 ```powershell
+# Export chunks directly from a Minecraft world save (no .nbt export required!)
+dotnet src\mc2iw4x\bin\Release\net8.0-windows\mc2iw4x.dll `
+  --map mp_myworld --name "My World" `
+  --world "$env:APPDATA\.minecraft\saves\MyWorld" --dim "Overworld" --chunks -4,-4,4,4 `
+  --biome "Plains" --weather "Clear Day"
+
 # Single NBT structure
 dotnet src\mc2iw4x\bin\Release\net8.0-windows\mc2iw4x.dll `
   --map mp_castle --name "Castle" --nbt C:\maps\castle.nbt `
@@ -112,6 +123,10 @@ dotnet src\mc2iw4x\bin\Release\net8.0-windows\mc2iw4x.dll --config mp_vokzal.mc2
 | `--iw4x <dir>` | Path to IW4x installation (auto-detected if omitted) |
 | `--jar <client.jar>` | Path to Minecraft client JAR (auto-detected if omitted) |
 | `--template <zone>` | Template IW4x map for world shaders (default: `mp_penton`) |
+| `--world <save_dir>` | Export chunks directly from a Minecraft Anvil world save folder |
+| `--dim <name>` | World dimension for `--world` (default: `Overworld`; e.g. `The Nether`, `The End`) |
+| `--chunks <x0,z0,x1,z1>` | Inclusive chunk rectangle to export from `--world` |
+| `--yrange <minY,maxY>` | Optional explicit Y block range for `--world` (disables auto-trim) |
 | `--nbt <file[@x,y,z]>` | Add an `.nbt` structure with optional block offset (repeatable) |
 | `--mcfunction <file>` | Import multi-piece placements from a `.mcfunction` script |
 | `--nbt-dir <dir>` | Directory containing `.nbt` files referenced by `--mcfunction` |

@@ -41,6 +41,9 @@ namespace Mc2Iw4x.Gui
         private readonly CheckBox _chkCmdBlocks = new CheckBox();
 
         private readonly DataGridView _gridPlacements = new DataGridView();
+        private readonly Panel _worldSelBanner = new Panel();
+        private readonly Label _lblWorldSel = new Label();
+        private WorldRegionSelection _worldSelection;
         private readonly RichTextBox _txtLog = new RichTextBox();
         private readonly GradientProgressBar _progress = new GradientProgressBar();
         private readonly Label _lblStatusBadge = new Label();
@@ -71,7 +74,7 @@ namespace Mc2Iw4x.Gui
 
         public MainForm()
         {
-            Text = "mc2iw4x — Minecraft NBT to IW4x Map Porter";
+            Text = "mc2iw4x — Minecraft World & NBT to IW4x Map Porter";
             Size = new Size(1160, 770);
             MinimumSize = new Size(980, 660);
             StartPosition = FormStartPosition.CenterScreen;
@@ -197,7 +200,7 @@ namespace Mc2Iw4x.Gui
 
             var lblSub = new Label
             {
-                Text = "Minecraft Structure (.nbt / .mcfunction)  →  IW4x Multiplayer Map Porter",
+                Text = "Minecraft World Chunks / Structure (.nbt / .mcfunction)  →  IW4x Multiplayer Map Porter",
                 ForeColor = Color.FromArgb(192, 210, 234),
                 BackColor = Color.Transparent,
                 AutoSize = true,
@@ -320,31 +323,81 @@ namespace Mc2Iw4x.Gui
             placeCard.Padding = new Padding(12, 10, 12, 10);
 
             var placeTop = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, FlowDirection = FlowDirection.LeftToRight, BackColor = BgCard };
-            var btnAddNbt = MakeButton("+ Add .nbt File(s)", 142, DiamondDark);
-            btnAddNbt.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
+
+            var btnWorldExplorer = MakeButton("Browse MC World...", 156, EmeraldDark, Emerald);
+            btnWorldExplorer.Font = new Font("Segoe UI", 9.1f, FontStyle.Bold);
+            btnWorldExplorer.Click += (s, e) => OpenWorldExplorerDialog();
+
+            var btnAddNbt = MakeButton("+ Add .nbt", 104, DiamondDark);
+            btnAddNbt.Font = new Font("Segoe UI", 9.1f, FontStyle.Bold);
             btnAddNbt.Click += (s, e) => AddNbtFilesDialog();
 
-            var btnImportMcFn = MakeButton("Import .mcfunction...", 156, AmethystDark);
-            btnImportMcFn.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
+            var btnImportMcFn = MakeButton("Import .mcfunction", 140, AmethystDark);
+            btnImportMcFn.Font = new Font("Segoe UI", 9.1f, FontStyle.Bold);
             btnImportMcFn.Click += (s, e) => ImportMcFunctionDialog();
 
-            var btnRemove = MakeButton("Remove Selected", 130, BgInput, Redstone);
+            var btnRemove = MakeButton("Remove", 78, BgInput, Redstone);
             btnRemove.Click += (s, e) => RemoveSelectedPlacements();
 
-            var btnClear = MakeButton("Clear", 68, BgInput, Gold);
-            btnClear.Click += (s, e) => _gridPlacements.Rows.Clear();
+            var btnClear = MakeButton("Clear", 60, BgInput, Gold);
+            btnClear.Click += (s, e) =>
+            {
+                _gridPlacements.Rows.Clear();
+                ClearWorldSelection();
+            };
 
-            placeTop.Controls.AddRange(new Control[] { btnAddNbt, btnImportMcFn, btnRemove, btnClear });
+            placeTop.Controls.AddRange(new Control[] { btnWorldExplorer, btnAddNbt, btnImportMcFn, btnRemove, btnClear });
 
             var lblHint = new Label
             {
-                Text = "Drag & drop .nbt, .mcfunction, or .json presets anywhere onto this window. Edit X / Y / Z offsets for multi-piece maps.",
+                Text = "Browse a Minecraft save to pick chunks visually, or drag & drop .nbt, .mcfunction, or .json presets anywhere onto this window.",
                 Dock = DockStyle.Top,
                 Height = 22,
                 ForeColor = FgMuted,
                 BackColor = BgCard,
                 Font = new Font("Segoe UI", 8.5f)
             };
+
+            // Active Minecraft World Chunk Selection banner (shown when exporting straight from a world save)
+            _worldSelBanner.Dock = DockStyle.Top;
+            _worldSelBanner.Height = 56;
+            _worldSelBanner.BackColor = Color.FromArgb(20, 48, 42);
+            _worldSelBanner.Padding = new Padding(10, 6, 8, 6);
+            _worldSelBanner.Visible = false;
+            _worldSelBanner.Paint += (s, e) =>
+            {
+                var r = _worldSelBanner.ClientRectangle;
+                if (r.Width <= 1 || r.Height <= 1) return;
+                using (var pen = new Pen(Emerald, 1))
+                    e.Graphics.DrawRectangle(pen, 0, 0, r.Width - 1, r.Height - 1);
+                using (var br = new SolidBrush(Emerald))
+                    e.Graphics.FillRectangle(br, 0, 0, 4, r.Height);
+            };
+
+            var worldBannerBtns = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                Width = 176,
+                FlowDirection = FlowDirection.RightToLeft,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 6, 0, 0)
+            };
+            var btnClearWorld = MakeButton("Clear", 60, BgInput, Redstone);
+            btnClearWorld.Height = 28;
+            btnClearWorld.Click += (s, e) => ClearWorldSelection();
+            var btnEditWorld = MakeButton("Edit Chunks...", 102, EmeraldDark, Emerald);
+            btnEditWorld.Height = 28;
+            btnEditWorld.Font = new Font("Segoe UI", 8.6f, FontStyle.Bold);
+            btnEditWorld.Click += (s, e) => OpenWorldExplorerDialog();
+            worldBannerBtns.Controls.AddRange(new Control[] { btnClearWorld, btnEditWorld });
+
+            _lblWorldSel.Dock = DockStyle.Fill;
+            _lblWorldSel.ForeColor = Color.FromArgb(216, 252, 232);
+            _lblWorldSel.BackColor = Color.Transparent;
+            _lblWorldSel.Font = new Font("Segoe UI", 8.9f, FontStyle.Bold);
+            _lblWorldSel.TextAlign = ContentAlignment.MiddleLeft;
+            _worldSelBanner.Controls.Add(_lblWorldSel);
+            _worldSelBanner.Controls.Add(worldBannerBtns);
 
             _gridPlacements.Dock = DockStyle.Fill;
             _gridPlacements.BackgroundColor = BgLog;
@@ -370,6 +423,7 @@ namespace Mc2Iw4x.Gui
             _gridPlacements.Columns.Add(new DataGridViewTextBoxColumn { Name = "Z", HeaderText = "Offset Z", Width = 70 });
 
             placeCard.Controls.Add(_gridPlacements);
+            placeCard.Controls.Add(_worldSelBanner);
             placeCard.Controls.Add(lblHint);
             placeCard.Controls.Add(placeTop);
             placePanel.Controls.Add(placeCard);
@@ -619,7 +673,7 @@ namespace Mc2Iw4x.Gui
                 MinecraftJarPath = MapBuildConfig.DetectLatestMinecraftJar()
             };
             ApplyConfigToUi(cfg);
-            AppendLog("Ready. Drag & drop .nbt files or a .mcfunction script to begin.");
+            AppendLog("Ready. Click 'Browse MC World...' to pick chunks directly from a Minecraft save, or drag & drop .nbt / .mcfunction files.");
         }
 
         private void ApplyConfigToUi(MapBuildConfig cfg)
@@ -646,6 +700,9 @@ namespace Mc2Iw4x.Gui
             _chkCmdBlocks.Checked = cfg.EnableCommandBlocks;
             UpdateAtmosphereSwatches();
 
+            _worldSelection = cfg.WorldSelection;
+            UpdateWorldSelectionBanner();
+
             _gridPlacements.Rows.Clear();
             foreach (var pl in cfg.Placements)
                 _gridPlacements.Rows.Add(pl.FilePath, pl.OffsetX, pl.OffsetY, pl.OffsetZ);
@@ -668,7 +725,8 @@ namespace Mc2Iw4x.Gui
                 UseTeamZones = _chkTeamZones.Checked,
                 MirrorX = _chkMirrorX.Checked,
                 EnableRedstone = _chkRedstone.Checked,
-                EnableCommandBlocks = _chkCmdBlocks.Checked
+                EnableCommandBlocks = _chkCmdBlocks.Checked,
+                WorldSelection = _worldSelection
             };
             cfg.ApplyWeatherPreset(_cmbWeather.SelectedItem?.ToString() ?? "Snow (Derail)");
             cfg.ApplySkyPreset(_cmbSky.SelectedItem?.ToString() ?? "Auto (From Weather)");
@@ -703,6 +761,7 @@ namespace Mc2Iw4x.Gui
                     ImportMcFunctionFile(f);
                 else if (f.EndsWith(".nbt", StringComparison.OrdinalIgnoreCase))
                 {
+                    ClearWorldSelection();
                     _gridPlacements.Rows.Add(f, 0, 0, 0);
                     AutoSuggestMapName(Path.GetFileNameWithoutExtension(f));
                 }
@@ -725,11 +784,49 @@ namespace Mc2Iw4x.Gui
             }
         }
 
+        private void OpenWorldExplorerDialog()
+        {
+            using (var dlg = new WorldExplorerForm(_worldSelection))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.ResultSelection == null) return;
+                _worldSelection = dlg.ResultSelection;
+                _gridPlacements.Rows.Clear();
+                UpdateWorldSelectionBanner();
+                AutoSuggestMapName(_worldSelection.WorldName);
+                AppendLog($"Selected world '{_worldSelection.WorldName}' ({_worldSelection.DimensionLabel}): chunks X[{_worldSelection.ChunkMinX}..{_worldSelection.ChunkMaxX}] Z[{_worldSelection.ChunkMinZ}..{_worldSelection.ChunkMaxZ}] ({_worldSelection.BlockWidth}×{_worldSelection.BlockDepth} blocks).");
+            }
+        }
+
+        private void ClearWorldSelection()
+        {
+            _worldSelection = null;
+            UpdateWorldSelectionBanner();
+        }
+
+        private void UpdateWorldSelectionBanner()
+        {
+            if (_worldSelection != null && !string.IsNullOrWhiteSpace(_worldSelection.RegionDir))
+            {
+                string yDesc = _worldSelection.AutoTrimY
+                    ? $"Y {_worldSelection.MinY}..{_worldSelection.MaxY} (auto-trim)"
+                    : $"Y {_worldSelection.MinY}..{_worldSelection.MaxY}";
+                _lblWorldSel.Text =
+                    $"WORLD SOURCE: {_worldSelection.WorldName}  •  {_worldSelection.DimensionLabel}\n" +
+                    $"Chunks X[{_worldSelection.ChunkMinX}..{_worldSelection.ChunkMaxX}] Z[{_worldSelection.ChunkMinZ}..{_worldSelection.ChunkMaxZ}]  ({(_worldSelection.ChunkWidth * _worldSelection.ChunkDepth)} chunks, {_worldSelection.BlockWidth}×{_worldSelection.BlockDepth} blocks, {yDesc})";
+                _worldSelBanner.Visible = true;
+            }
+            else
+            {
+                _worldSelBanner.Visible = false;
+            }
+        }
+
         private void AddNbtFilesDialog()
         {
             using (var dlg = new OpenFileDialog { Filter = "Minecraft Structure (*.nbt)|*.nbt", Multiselect = true })
             {
                 if (dlg.ShowDialog() != DialogResult.OK) return;
+                ClearWorldSelection();
                 foreach (string f in dlg.FileNames)
                 {
                     _gridPlacements.Rows.Add(f, 0, 0, 0);
@@ -759,6 +856,7 @@ namespace Mc2Iw4x.Gui
                 AppendLog("[WARN] No structure_block placements found in " + Path.GetFileName(fnPath));
                 return;
             }
+            ClearWorldSelection();
             _gridPlacements.Rows.Clear();
             foreach (var p in parsed) _gridPlacements.Rows.Add(p.FilePath, p.OffsetX, p.OffsetY, p.OffsetZ);
             AutoSuggestMapName(Path.GetFileNameWithoutExtension(parsed[0].FilePath));

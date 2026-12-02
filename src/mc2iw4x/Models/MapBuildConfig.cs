@@ -15,6 +15,31 @@ namespace Mc2Iw4x.Models
         public int OffsetZ { get; set; }
     }
 
+    public sealed class WorldRegionSelection
+    {
+        public string WorldDir { get; set; } = "";
+        public string WorldName { get; set; } = "";
+        public string RegionDir { get; set; } = "";
+        public string EntitiesDir { get; set; } = "";
+        public string DimensionLabel { get; set; } = "Overworld";
+        public int ChunkMinX { get; set; }
+        public int ChunkMaxX { get; set; }
+        public int ChunkMinZ { get; set; }
+        public int ChunkMaxZ { get; set; }
+        public int MinY { get; set; } = -64;
+        public int MaxY { get; set; } = 320;
+        public bool AutoTrimY { get; set; } = true;
+
+        [JsonIgnore]
+        public int ChunkWidth => Math.Max(0, ChunkMaxX - ChunkMinX + 1);
+        [JsonIgnore]
+        public int ChunkDepth => Math.Max(0, ChunkMaxZ - ChunkMinZ + 1);
+        [JsonIgnore]
+        public int BlockWidth => ChunkWidth * 16;
+        [JsonIgnore]
+        public int BlockDepth => ChunkDepth * 16;
+    }
+
     public sealed class MapBuildConfig
     {
         public string MapName { get; set; } = "mp_minecraft_map";
@@ -28,6 +53,7 @@ namespace Mc2Iw4x.Models
         public float BlockScale { get; set; } = 36.0f;
 
         public List<StructurePlacement> Placements { get; set; } = new List<StructurePlacement>();
+        public WorldRegionSelection WorldSelection { get; set; }
 
         // Visual & atmosphere presets
         public string BiomePreset { get; set; } = "Snowy Taiga"; // Snowy Taiga, Plains, Forest, Desert, Jungle
