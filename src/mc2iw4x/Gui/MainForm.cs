@@ -44,6 +44,7 @@ namespace Mc2Iw4x.Gui
         private readonly Panel _worldSelBanner = new Panel();
         private readonly Label _lblWorldSel = new Label();
         private WorldRegionSelection _worldSelection;
+        private string _lastAutoMapName = "mp_minecraft_map";
         private readonly RichTextBox _txtLog = new RichTextBox();
         private readonly GradientProgressBar _progress = new GradientProgressBar();
         private readonly Label _lblStatusBadge = new Label();
@@ -208,17 +209,30 @@ namespace Mc2Iw4x.Gui
                 Font = new Font("Segoe UI", 9.2f)
             };
 
-            var btnLoadPreset = MakeButton("Load Preset...", 116, Color.FromArgb(44, 56, 86), Diamond);
-            btnLoadPreset.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnLoadPreset.Location = new Point(Width - 266, 13);
-            btnLoadPreset.Click += (s, e) => LoadPresetDialog();
+            var topBtns = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.RightToLeft,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 3, 2, 0)
+            };
 
             var btnSavePreset = MakeButton("Save Preset...", 116, Color.FromArgb(44, 56, 86), Gold);
-            btnSavePreset.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnSavePreset.Location = new Point(Width - 142, 13);
+            btnSavePreset.Margin = new Padding(6, 0, 0, 0);
             btnSavePreset.Click += (s, e) => SavePresetDialog();
 
-            topBar.Controls.AddRange(new Control[] { lblSub, btnLoadPreset, btnSavePreset });
+            var btnLoadPreset = MakeButton("Load Preset...", 116, Color.FromArgb(44, 56, 86), Diamond);
+            btnLoadPreset.Margin = new Padding(0);
+            btnLoadPreset.Click += (s, e) => LoadPresetDialog();
+
+            topBtns.Controls.Add(btnSavePreset);
+            topBtns.Controls.Add(btnLoadPreset);
+
+            topBar.Controls.Add(lblSub);
+            topBar.Controls.Add(topBtns);
 
             // Main split container
             var split = new SplitContainer
@@ -775,11 +789,13 @@ namespace Mc2Iw4x.Gui
 
         private void AutoSuggestMapName(string stem)
         {
-            if (_txtMapName.Text == "mp_minecraft_map" && !string.IsNullOrWhiteSpace(stem))
+            if ((_txtMapName.Text == "mp_minecraft_map" || _txtMapName.Text == _lastAutoMapName) && !string.IsNullOrWhiteSpace(stem))
             {
-                string clean = stem.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
-                if (clean.Length == 0) clean = stem;
-                _txtMapName.Text = MapBuildConfig.SanitizeMapName(clean);
+                string clean = stem.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9').Trim();
+                if (clean.Length == 0) clean = stem.Trim();
+                string sanitized = MapBuildConfig.SanitizeMapName(clean);
+                _txtMapName.Text = sanitized;
+                _lastAutoMapName = sanitized;
                 _txtDisplayName.Text = char.ToUpperInvariant(clean[0]) + clean.Substring(1);
             }
         }
@@ -794,6 +810,9 @@ namespace Mc2Iw4x.Gui
                 UpdateWorldSelectionBanner();
                 AutoSuggestMapName(_worldSelection.WorldName);
                 AppendLog($"Selected world '{_worldSelection.WorldName}' ({_worldSelection.DimensionLabel}): chunks X[{_worldSelection.ChunkMinX}..{_worldSelection.ChunkMaxX}] Z[{_worldSelection.ChunkMinZ}..{_worldSelection.ChunkMaxZ}] ({_worldSelection.BlockWidth}×{_worldSelection.BlockDepth} blocks).");
+
+                if (dlg.BuildImmediately && _btnBuild.Enabled)
+                    _ = RunBuildAsync();
             }
         }
 

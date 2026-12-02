@@ -21,6 +21,7 @@ namespace Mc2Iw4x.Gui
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
         public WorldRegionSelection ResultSelection { get; private set; }
+        public bool BuildImmediately { get; private set; }
 
         private readonly TextBox _txtSavesDir = new TextBox();
         private readonly ListBox _lstWorlds = new ListBox();
@@ -31,6 +32,7 @@ namespace Mc2Iw4x.Gui
         private readonly Label _lblSelInfo = new Label();
         private readonly Label _lblSelWarn = new Label();
         private readonly Label _lblHover = new Label();
+        private readonly Button _btnPortNow = new Button();
         private readonly Button _btnUse = new Button();
         private readonly ChunkMapCanvas _canvas = new ChunkMapCanvas();
 
@@ -48,6 +50,7 @@ namespace Mc2Iw4x.Gui
         private static readonly Color Emerald      = Color.FromArgb(46, 204, 113);
         private static readonly Color EmeraldDark  = Color.FromArgb(30, 168, 92);
         private static readonly Color Diamond      = Color.FromArgb(56, 189, 248);
+        private static readonly Color DiamondDark  = Color.FromArgb(14, 136, 210);
         private static readonly Color Gold         = Color.FromArgb(245, 168, 36);
         private static readonly Color Amethyst     = Color.FromArgb(168, 85, 247);
         private static readonly Color Redstone     = Color.FromArgb(244, 63, 94);
@@ -118,43 +121,66 @@ namespace Mc2Iw4x.Gui
                 Location = new Point(16, 30)
             });
 
-            // Bottom action bar
-            var botBar = new Panel { Dock = DockStyle.Bottom, Height = 52, BackColor = BgCard, Padding = new Padding(12, 8, 12, 8) };
+            // Bottom action bar (properly docked so buttons never drift off-screen)
+            var botBar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = BgCard, Padding = new Padding(12, 9, 12, 9) };
             botBar.Paint += (s, e) =>
             {
                 using (var p = new Pen(BgCardBorder, 1))
                     e.Graphics.DrawLine(p, 0, 0, botBar.Width, 0);
             };
-            _lblHover.Text = "Hover over the map to inspect block & chunk coordinates.";
-            _lblHover.ForeColor = FgMuted;
-            _lblHover.BackColor = BgCard;
-            _lblHover.AutoSize = true;
-            _lblHover.Location = new Point(14, 17);
-            _lblHover.Font = new Font("Consolas", 9.2f);
 
-            var btnCancel = MakeBtn("Cancel", 92, BgInput, Redstone);
-            btnCancel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnCancel.Location = new Point(Width - 116, 10);
+            var botBtns = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.RightToLeft,
+                BackColor = BgCard,
+                Padding = new Padding(8, 0, 0, 0)
+            };
+
+            StyleBtn(_btnPortNow, "▶  Port to IW4x Map", 184, 34, EmeraldDark, Emerald);
+            _btnPortNow.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            _btnPortNow.Margin = new Padding(8, 0, 0, 0);
+            _btnPortNow.Click += (s, e) => AcceptSelection(buildImmediately: true);
+
+            StyleBtn(_btnUse, "Use Chunks (Configure)", 172, 34, DiamondDark, Diamond);
+            _btnUse.Font = new Font("Segoe UI", 9.1f, FontStyle.Bold);
+            _btnUse.Margin = new Padding(8, 0, 0, 0);
+            _btnUse.Click += (s, e) => AcceptSelection(buildImmediately: false);
+
+            var btnCancel = MakeBtn("Cancel", 86, BgInput, Redstone);
+            btnCancel.Height = 34;
+            btnCancel.Margin = new Padding(0);
             btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
 
-            StyleBtn(_btnUse, "▶  Use Selected Chunks", 190, 32, EmeraldDark, Emerald);
-            _btnUse.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _btnUse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnUse.Location = new Point(Width - 314, 10);
-            _btnUse.Enabled = false;
-            _btnUse.Click += (s, e) => AcceptSelection();
+            SetActionButtonsEnabled(false);
 
-            botBar.Controls.AddRange(new Control[] { _lblHover, _btnUse, btnCancel });
+            botBtns.Controls.Add(_btnPortNow);
+            botBtns.Controls.Add(_btnUse);
+            botBtns.Controls.Add(btnCancel);
 
-            // Left sidebar: saves + dimension + selection info
-            var left = new Panel { Dock = DockStyle.Left, Width = 324, BackColor = BgDark, Padding = new Padding(10) };
+            _lblHover.Text = "Left-click & drag on the map to select chunks to port.";
+            _lblHover.ForeColor = FgMuted;
+            _lblHover.BackColor = BgCard;
+            _lblHover.Dock = DockStyle.Fill;
+            _lblHover.TextAlign = ContentAlignment.MiddleLeft;
+            _lblHover.AutoEllipsis = true;
+            _lblHover.Font = new Font("Consolas", 9.0f);
 
-            // Saves directory picker
-            var lblSaves = new Label { Text = "Minecraft Saves Folder", ForeColor = Diamond, Font = new Font("Segoe UI", 9.2f, FontStyle.Bold), Location = new Point(10, 8), AutoSize = true };
-            _txtSavesDir.Location = new Point(10, 29); _txtSavesDir.Width = 262;
+            botBar.Controls.Add(_lblHover);
+            botBar.Controls.Add(botBtns);
+
+            // Left sidebar: saves + dimension + selection info (strictly docked so nothing overlaps)
+            var left = new Panel { Dock = DockStyle.Left, Width = 324, BackColor = BgDark, Padding = new Padding(10, 8, 10, 10) };
+
+            var savesHdr = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = BgDark };
+            var lblSaves = new Label { Text = "Minecraft Saves Folder", ForeColor = Diamond, Font = new Font("Segoe UI", 9.2f, FontStyle.Bold), Location = new Point(0, 2), AutoSize = true };
+            _txtSavesDir.Location = new Point(0, 24); _txtSavesDir.Width = 262;
             _txtSavesDir.BackColor = BgInput; _txtSavesDir.ForeColor = FgLight; _txtSavesDir.BorderStyle = BorderStyle.FixedSingle;
             var btnBrowse = MakeBtn("...", 36, BgInput, Diamond);
-            btnBrowse.Location = new Point(276, 28); btnBrowse.Height = 25;
+            btnBrowse.Location = new Point(268, 23); btnBrowse.Height = 25;
             btnBrowse.Click += (s, e) =>
             {
                 using (var fbd = new FolderBrowserDialog { SelectedPath = Directory.Exists(_txtSavesDir.Text) ? _txtSavesDir.Text : "" })
@@ -166,12 +192,12 @@ namespace Mc2Iw4x.Gui
                     }
                 }
             };
+            savesHdr.Controls.AddRange(new Control[] { lblSaves, _txtSavesDir, btnBrowse });
 
             // Worlds ListBox (owner-drawn cards with world icon!)
-            _lstWorlds.Location = new Point(10, 60);
-            _lstWorlds.Width = 302;
-            _lstWorlds.Height = 278;
-            _lstWorlds.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+            var listWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 0, 8), BackColor = BgDark };
+            _lstWorlds.Dock = DockStyle.Fill;
+            _lstWorlds.IntegralHeight = false;
             _lstWorlds.BackColor = BgCard;
             _lstWorlds.ForeColor = FgLight;
             _lstWorlds.BorderStyle = BorderStyle.FixedSingle;
@@ -179,6 +205,7 @@ namespace Mc2Iw4x.Gui
             _lstWorlds.ItemHeight = 48;
             _lstWorlds.DrawItem += DrawWorldListItem;
             _lstWorlds.SelectedIndexChanged += (s, e) => OnWorldSelected();
+            listWrap.Controls.Add(_lstWorlds);
 
             // Bottom card in left sidebar: Dimension + Y Range + Selection info
             var infoCard = new Panel
@@ -256,11 +283,9 @@ namespace Mc2Iw4x.Gui
 
             infoCard.Controls.AddRange(new Control[] { btnSpawn, btnFit, btnClr });
 
-            left.Controls.Add(lblSaves);
-            left.Controls.Add(_txtSavesDir);
-            left.Controls.Add(btnBrowse);
-            left.Controls.Add(_lstWorlds);
+            left.Controls.Add(listWrap);
             left.Controls.Add(infoCard);
+            left.Controls.Add(savesHdr);
 
             // Right map panel
             var mapHost = new Panel { Dock = DockStyle.Fill, BackColor = BgDark, Padding = new Padding(0, 10, 10, 10) };
@@ -397,13 +422,25 @@ namespace Mc2Iw4x.Gui
             UpdateSelectionLabels();
         }
 
+        private void SetActionButtonsEnabled(bool enabled)
+        {
+            _btnPortNow.Enabled = enabled;
+            _btnUse.Enabled = enabled;
+            _btnPortNow.BackColor = enabled ? EmeraldDark : Color.FromArgb(34, 42, 58);
+            _btnPortNow.ForeColor = enabled ? Color.White : Color.FromArgb(120, 134, 158);
+            _btnPortNow.FlatAppearance.BorderColor = enabled ? Emerald : BgCardBorder;
+            _btnUse.BackColor = enabled ? DiamondDark : Color.FromArgb(34, 42, 58);
+            _btnUse.ForeColor = enabled ? Color.White : Color.FromArgb(120, 134, 158);
+            _btnUse.FlatAppearance.BorderColor = enabled ? Diamond : BgCardBorder;
+        }
+
         private void UpdateSelectionLabels()
         {
             if (!_canvas.HasSelection || _curDim == null)
             {
                 _lblSelInfo.Text = "No chunks selected.\nLeft-click & drag on the map.";
                 _lblSelWarn.Text = "";
-                _btnUse.Enabled = false;
+                SetActionButtonsEnabled(false);
                 return;
             }
             int cx0 = _canvas.SelMinX, cx1 = _canvas.SelMaxX;
@@ -416,25 +453,26 @@ namespace Mc2Iw4x.Gui
             {
                 _lblSelWarn.ForeColor = Redstone;
                 _lblSelWarn.Text = "Selection too large (max 512x512 blocks / 32x32 chunks).";
-                _btnUse.Enabled = false;
+                SetActionButtonsEnabled(false);
             }
             else if (bw > 240 || bd > 240)
             {
                 _lblSelWarn.ForeColor = Gold;
                 _lblSelWarn.Text = "Large selection (>240 blocks). May take longer or hit IW4x limits.";
-                _btnUse.Enabled = true;
+                SetActionButtonsEnabled(true);
             }
             else
             {
                 _lblSelWarn.ForeColor = Emerald;
                 _lblSelWarn.Text = "Great size for an IW4x multiplayer map!";
-                _btnUse.Enabled = true;
+                SetActionButtonsEnabled(true);
             }
         }
 
-        private void AcceptSelection()
+        private void AcceptSelection(bool buildImmediately)
         {
             if (_curSave == null || _curDim == null || !_canvas.HasSelection) return;
+            BuildImmediately = buildImmediately;
             ResultSelection = new WorldRegionSelection
             {
                 WorldDir = _curSave.WorldDir,
