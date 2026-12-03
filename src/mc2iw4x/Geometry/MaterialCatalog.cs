@@ -736,8 +736,21 @@ namespace Mc2Iw4x.Geometry
             if (n == "leaf_litter") { isTrans = true; isDouble = true; applyTint = true; tR = 166; tG = 114; tB = 64; return "leaf_litter"; }
             if (n == "crafter") return (face == 0) ? "crafter_top" : (face == 1 ? "crafter_bottom" : (face == 2 ? "crafter_south" : "crafter_east"));
             if (n == "ochre_froglight" || n == "verdant_froglight" || n == "pearlescent_froglight") return isPillarEnd ? (n + "_top") : (n + "_side");
-            if (n == "quartz_block" || n == "smooth_quartz") return (face == 0) ? "quartz_block_top" : (face == 1 ? "quartz_block_bottom" : "quartz_block_side");
+            if (n == "quartz_block") return (face == 0) ? "quartz_block_top" : (face == 1 ? "quartz_block_bottom" : "quartz_block_side");
+            if (n == "smooth_quartz" || n == "smooth_quartz_stairs" || n == "smooth_quartz_slab") return "quartz_block_bottom";
+            if (n == "quartz_stairs" || n == "quartz_slab") return (face == 0) ? "quartz_block_top" : (face == 1 ? "quartz_block_bottom" : "quartz_block_side");
             if (n == "chiseled_quartz_block") return (face <= 1) ? "chiseled_quartz_block_top" : "chiseled_quartz_block";
+            if (n == "blackstone_stairs" || n == "blackstone_slab") return (face <= 1) ? "blackstone_top" : "blackstone";
+            if (n == "trial_spawner") return (face == 0) ? (_texLoader.ContainsKey("trial_spawner_top_inactive") ? "trial_spawner_top_inactive" : "spawner") : (face == 1 ? (_texLoader.ContainsKey("trial_spawner_bottom") ? "trial_spawner_bottom" : "spawner") : (_texLoader.ContainsKey("trial_spawner_side_inactive") ? "trial_spawner_side_inactive" : "spawner"));
+            if (n == "vault") return (face == 0) ? (_texLoader.ContainsKey("vault_top") ? "vault_top" : "spawner") : (face == 1 ? (_texLoader.ContainsKey("vault_bottom") ? "vault_bottom" : "spawner") : (isFrontFace(face) && _texLoader.ContainsKey("vault_front_off") ? "vault_front_off" : (_texLoader.ContainsKey("vault_side_off") ? "vault_side_off" : "spawner")));
+            if (n == "copper_chest" || n == "copper_golem_statue") return "copper_block";
+            if (n == "exposed_copper_chest" || n == "exposed_copper_golem_statue") return "exposed_copper";
+            if (n == "weathered_copper_chest" || n == "weathered_copper_golem_statue") return "weathered_copper";
+            if (n == "oxidized_copper_chest" || n == "oxidized_copper_golem_statue") return "oxidized_copper";
+            if (n.EndsWith("candle_cake")) return (face == 0) ? "cake_top" : (face == 1 ? "cake_bottom" : "cake_side");
+            if (n == "end_portal" || n == "end_gateway") return "obsidian";
+            if (n == "sniffer_egg" && _texLoader.ContainsKey("sniffer_egg_not_cracked_north")) return "sniffer_egg_not_cracked_north";
+            if (n == "dried_ghast" && _texLoader.ContainsKey("dried_ghast_hydration_0_north")) return "dried_ghast_hydration_0_north";
             if (n == "muddy_mangrove_roots") return isPillarEnd ? "muddy_mangrove_roots_top" : "muddy_mangrove_roots_side";
             if (n == "mangrove_roots") { isTrans = true; isDouble = true; return (face <= 1) ? "mangrove_roots_top" : "mangrove_roots_side"; }
             if (n == "creaking_heart") return (face <= 1) ? "creaking_heart_top" : "creaking_heart";
@@ -922,8 +935,18 @@ namespace Mc2Iw4x.Geometry
             if (n == "hay_block") return isPillarEnd ? "hay_block_top" : "hay_block_side";
             if (n == "bone_block") return isPillarEnd ? "bone_block_top" : "bone_block_side";
             if (n == "quartz_pillar" || n == "purpur_pillar") return isPillarEnd ? (n + "_top") : n;
-            if (n == "sandstone" || n == "red_sandstone") return (face == 0) ? (n + "_top") : (face == 1 ? (n + "_bottom") : n);
-            if (n == "chiseled_sandstone" || n == "cut_sandstone") return (face <= 1) ? "sandstone_top" : n;
+            if (n == "sandstone" || n == "sandstone_stairs" || n == "sandstone_slab")
+                return (face == 0) ? "sandstone_top" : (face == 1 ? "sandstone_bottom" : "sandstone");
+            if (n == "red_sandstone" || n == "red_sandstone_stairs" || n == "red_sandstone_slab")
+                return (face == 0) ? "red_sandstone_top" : (face == 1 ? "red_sandstone_bottom" : "red_sandstone");
+            if (n == "smooth_sandstone" || n == "smooth_sandstone_stairs" || n == "smooth_sandstone_slab")
+                return "sandstone_top";
+            if (n == "smooth_red_sandstone" || n == "smooth_red_sandstone_stairs" || n == "smooth_red_sandstone_slab")
+                return "red_sandstone_top";
+            if (n == "chiseled_sandstone" || n == "cut_sandstone" || n == "cut_sandstone_slab")
+                return (face <= 1) ? "sandstone_top" : (n == "cut_sandstone_slab" ? "cut_sandstone" : n);
+            if (n == "chiseled_red_sandstone" || n == "cut_red_sandstone" || n == "cut_red_sandstone_slab")
+                return (face <= 1) ? "red_sandstone_top" : (n == "cut_red_sandstone_slab" ? "cut_red_sandstone" : n);
             if (n == "smooth_stone" || n == "smooth_stone_slab") return (n == "smooth_stone_slab" && face >= 2) ? "smooth_stone_slab_side" : "smooth_stone";
             if (n == "bookshelf") return (face <= 1) ? "oak_planks" : "bookshelf";
             if (n == "chiseled_bookshelf") return (face <= 1) ? "chiseled_bookshelf_top" : (face == 2 ? "chiseled_bookshelf_occupied" : "chiseled_bookshelf_side");
@@ -1000,6 +1023,7 @@ namespace Mc2Iw4x.Geometry
             if (n == "torch" || n == "wall_torch") return "torch";
             if (n == "soul_torch" || n == "soul_wall_torch") return "soul_torch";
             if (n == "redstone_torch" || n == "redstone_wall_torch") return "redstone_torch";
+            if (n == "copper_torch" || n == "copper_wall_torch") return _texLoader.ContainsKey("copper_torch") ? "copper_torch" : "torch";
             if (n.EndsWith("_button"))
             {
                 string mat = n.Substring(0, n.Length - 7);

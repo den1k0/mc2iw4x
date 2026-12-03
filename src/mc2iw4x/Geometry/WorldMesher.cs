@@ -351,7 +351,7 @@ namespace Mc2Iw4x.Geometry
                         if (bn == "minecraft:iron_bars") { ironBarTotalCount++; continue; }
                         if (dynBlockKeys.Count > 0 && dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
                         bool op;
-                        if (bn.EndsWith("_slab") || bn == "minecraft:snow" || bn == "minecraft:piston" || bn == "minecraft:sticky_piston")
+                        if (bn.EndsWith("_slab") || bn == "minecraft:snow" || bn == "minecraft:piston" || bn == "minecraft:sticky_piston" || bn == "minecraft:barrel")
                         {
                             op = MaterialCatalog.IsFullOpaqueCube(bs);
                         }
@@ -758,20 +758,22 @@ namespace Mc2Iw4x.Geometry
                         {
                             float sz0 = (bs.Type == "top") ? zm : z0;
                             float sz1 = (bs.Type == "top") ? z1 : zm;
-                            int mt = _cat.GetFaceMat(bs, 0, false), ms = _cat.GetFaceMat(bs, 2, false);
-                            EmitBox6(mt, mt, ms, ms, ms, ms, new Vec3(x0, y0, sz0), new Vec3(x1, y1, sz1));
+                            int mt = _cat.GetFaceMat(bs, 0, false), mb = _cat.GetFaceMat(bs, 1, false), ms = _cat.GetFaceMat(bs, 2, false);
+                            EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, sz0), new Vec3(x1, y1, sz1));
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm });
                             continue;
                         }
 
-                        // Stairs (ALL 5 shapes: straight, outer_left, outer_right, inner_left, inner_right, top & bottom!)
+                        // Stairs (ALL 5 shapes: straight, outer_left, outer_right, inner_left, inner_right, top & bottom, with per-face top/bottom/side textures!)
                         if (MaterialCatalog.IsStairs(n))
                         {
-                            int m = _cat.GetFaceMat(bs, 0, false);
+                            int mt = _cat.GetFaceMat(bs, 0, false);
+                            int mb = _cat.GetFaceMat(bs, 1, false);
+                            int ms = _cat.GetFaceMat(bs, 2, false);
                             bool top = (bs.Half == "top");
                             float bz0 = top ? zm : z0, bz1 = top ? z1 : zm;
                             float sz0 = top ? z0 : zm, sz1 = top ? zm : z1;
-                            EmitBox(m, new Vec3(x0, y0, bz0), new Vec3(x1, y1, bz1));
+                            EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, bz0), new Vec3(x1, y1, bz1));
                             _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, bz0), Max = new Vec3(x1, y1, bz1), MatIdx = cm });
 
                             bool qNE = false, qNW = false, qSE = false, qSW = false;
@@ -782,16 +784,16 @@ namespace Mc2Iw4x.Geometry
                             else if (fc == "east") { qNE = true; qSE = true; if (sh == "outer_left") qSE = false; else if (sh == "outer_right") qNE = false; else if (sh == "inner_left") qNW = true; else if (sh == "inner_right") qSW = true; }
                             else { qNW = true; qSW = true; if (sh == "outer_left") qNW = false; else if (sh == "outer_right") qSW = false; else if (sh == "inner_left") qSE = true; else if (sh == "inner_right") qNE = true; }
 
-                            if (qNE && qNW && !qSE && !qSW) { EmitBox(m, new Vec3(x0, ym, sz0), new Vec3(x1, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm }); }
-                            else if (qSE && qSW && !qNE && !qNW) { EmitBox(m, new Vec3(x0, y0, sz0), new Vec3(x1, ym, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(x1, ym, sz1), MatIdx = cm }); }
-                            else if (qNE && qSE && !qNW && !qSW) { EmitBox(m, new Vec3(xm, y0, sz0), new Vec3(x1, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, y0, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm }); }
-                            else if (qNW && qSW && !qNE && !qSE) { EmitBox(m, new Vec3(x0, y0, sz0), new Vec3(xm, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(xm, y1, sz1), MatIdx = cm }); }
+                            if (qNE && qNW && !qSE && !qSW) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, ym, sz0), new Vec3(x1, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm }); }
+                            else if (qSE && qSW && !qNE && !qNW) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, sz0), new Vec3(x1, ym, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(x1, ym, sz1), MatIdx = cm }); }
+                            else if (qNE && qSE && !qNW && !qSW) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(xm, y0, sz0), new Vec3(x1, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, y0, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm }); }
+                            else if (qNW && qSW && !qNE && !qSE) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, sz0), new Vec3(xm, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(xm, y1, sz1), MatIdx = cm }); }
                             else
                             {
-                                if (qNE) { EmitBox(m, new Vec3(xm, ym, sz0), new Vec3(x1, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, ym, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm }); }
-                                if (qNW) { EmitBox(m, new Vec3(x0, ym, sz0), new Vec3(xm, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym, sz0), Max = new Vec3(xm, y1, sz1), MatIdx = cm }); }
-                                if (qSE) { EmitBox(m, new Vec3(xm, y0, sz0), new Vec3(x1, ym, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, y0, sz0), Max = new Vec3(x1, ym, sz1), MatIdx = cm }); }
-                                if (qSW) { EmitBox(m, new Vec3(x0, y0, sz0), new Vec3(xm, ym, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(xm, ym, sz1), MatIdx = cm }); }
+                                if (qNE) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(xm, ym, sz0), new Vec3(x1, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, ym, sz0), Max = new Vec3(x1, y1, sz1), MatIdx = cm }); }
+                                if (qNW) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, ym, sz0), new Vec3(xm, y1, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym, sz0), Max = new Vec3(xm, y1, sz1), MatIdx = cm }); }
+                                if (qSE) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(xm, y0, sz0), new Vec3(x1, ym, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, y0, sz0), Max = new Vec3(x1, ym, sz1), MatIdx = cm }); }
+                                if (qSW) { EmitBox6(mt, mb, ms, ms, ms, ms, new Vec3(x0, y0, sz0), new Vec3(xm, ym, sz1)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, y0, sz0), Max = new Vec3(xm, ym, sz1), MatIdx = cm }); }
                             }
                             continue;
                         }
@@ -1871,6 +1873,42 @@ namespace Mc2Iw4x.Geometry
                                     EmitQuadExactUV(mCloth, cCenter - hw + fOff + new Vec3(0, 0, zb0), cCenter + hw + fOff + new Vec3(0, 0, zb0), cCenter + hw + fOff + new Vec3(0, 0, zb1), cCenter - hw + fOff + new Vec3(0, 0, zb1), 0, 1, 1, 1, 1, 0, 0, 0, fwd);
                                     EmitQuadExactUV(mCloth, cCenter + hw + bOff + new Vec3(0, 0, zb0), cCenter - hw + bOff + new Vec3(0, 0, zb0), cCenter - hw + bOff + new Vec3(0, 0, zb1), cCenter + hw + bOff + new Vec3(0, 0, zb1), 0, 1, 1, 1, 1, 0, 0, 0, fwd * -1f);
                                 }
+                            }
+                            else if (!n.Contains("wall_sign"))
+                            {
+                                // Standing 3D ground sign: vertical wooden post + 16-angle rotated 3D signboard (front + back readable text!)
+                                float ang = (bs.Rotation * (float)Math.PI) / 8.0f;
+                                Vec3 fwd = new Vec3(-(float)Math.Sin(ang), -(float)Math.Cos(ang), 0f);
+                                if (_cfg.MirrorX) fwd = new Vec3(-fwd.X, fwd.Y, 0f);
+                                fwd = fwd.Normalized();
+                                Vec3 rgt = new Vec3(-fwd.Y, fwd.X, 0f).Normalized(); // viewer's right when looking at front face
+                                Vec3 up = new Vec3(0f, 0f, 1f);
+
+                                float postH = 9.33f * px;
+                                float zb0 = z0 + postH, zb1 = z0 + 17.33f * px;
+                                Vec3 ctr = new Vec3(xm, ym, 0f);
+
+                                // 1. Vertical wooden post (2px x 2px rotated with sign)
+                                Vec3 pR = rgt * (1.0f * px), pF = fwd * (1.0f * px);
+                                Vec3 pFL = ctr - pR + pF, pFR = ctr + pR + pF, pBL = ctr - pR - pF, pBR = ctr + pR - pF;
+                                EmitQuadExactUV(mBlank, pFL + up * z0, pFR + up * z0, pFR + up * zb0, pFL + up * zb0, 0f, 1f, 0.14f, 1f, 0.14f, 0f, 0f, 0f, fwd);
+                                EmitQuadExactUV(mBlank, pBR + up * z0, pBL + up * z0, pBL + up * zb0, pBR + up * zb0, 0f, 1f, 0.14f, 1f, 0.14f, 0f, 0f, 0f, fwd * -1f);
+                                EmitQuadExactUV(mBlank, pFR + up * z0, pBR + up * z0, pBR + up * zb0, pFR + up * zb0, 0f, 1f, 0.14f, 1f, 0.14f, 0f, 0f, 0f, rgt);
+                                EmitQuadExactUV(mBlank, pBL + up * z0, pFL + up * z0, pFL + up * zb0, pBL + up * zb0, 0f, 1f, 0.14f, 1f, 0.14f, 0f, 0f, 0f, rgt * -1f);
+
+                                // 2. 3D Signboard (16px wide x 8px tall x 1.33px thick, centered on post)
+                                Vec3 hw = rgt * (8.0f * px), hf = fwd * (0.67f * px);
+                                Vec3 fL = ctr - hw + hf, fR = ctr + hw + hf;
+                                Vec3 bL = ctr - hw - hf, bR = ctr + hw - hf;
+                                // Front & Back faces (both readable left-to-right; back shows back text if written, else clean wood!)
+                                int mStandBack = (sd != null && hasText(sd.BackLines)) ? mBack : mBlank;
+                                EmitQuadExactUV(mFront, fL + up * zb0, fR + up * zb0, fR + up * zb1, fL + up * zb1, 0, 1, 1, 1, 1, 0, 0, 0, fwd);
+                                EmitQuadExactUV(mStandBack, bR + up * zb0, bL + up * zb0, bL + up * zb1, bR + up * zb1, 0, 1, 1, 1, 1, 0, 0, 0, fwd * -1f);
+                                // Top, Bottom, Right, Left wooden rim edges
+                                EmitQuadExactUV(mBlank, fL + up * zb1, fR + up * zb1, bR + up * zb1, bL + up * zb1, 0, 0.12f, 1, 0.12f, 1, 0, 0, 0, up);
+                                EmitQuadExactUV(mBlank, bL + up * zb0, bR + up * zb0, fR + up * zb0, fL + up * zb0, 0, 0.12f, 1, 0.12f, 1, 0, 0, 0, up * -1f);
+                                EmitQuadExactUV(mBlank, fR + up * zb0, bR + up * zb0, bR + up * zb1, fR + up * zb1, 0, 1, 0.08f, 1, 0.08f, 0, 0, 0, rgt);
+                                EmitQuadExactUV(mBlank, bL + up * zb0, fL + up * zb0, fL + up * zb1, bL + up * zb1, 0, 1, 0.08f, 1, 0.08f, 0, 0, 0, rgt * -1f);
                             }
                             else
                             {
