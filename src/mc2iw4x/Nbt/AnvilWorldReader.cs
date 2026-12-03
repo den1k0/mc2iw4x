@@ -354,8 +354,13 @@ namespace Mc2Iw4x.Nbt
         }
 
         /// <summary>Renders a fast 16x16 top-down BGRA preview tile (1 pixel = 1 block) for the interactive Chunk Explorer.</summary>
-        public static byte[] RenderChunkPreviewTile(string regionDir, int cx, int cz)
+        public static byte[] RenderChunkPreviewTile(string regionDir, int cx, int cz) =>
+            RenderChunkPreviewTile(regionDir, cx, cz, out _);
+
+        /// <summary>Renders a 16x16 top-down BGRA preview tile and outputs per-column surface Y heights (short.MinValue if empty).</summary>
+        public static byte[] RenderChunkPreviewTile(string regionDir, int cx, int cz, out short[] surfaceHeights)
         {
+            surfaceHeights = null;
             var ch = ReadChunkNbt(regionDir, cx, cz);
             if (ch == null || !TryGetChunkSections(ch, out var sections, out int dv)) return null;
 
@@ -414,6 +419,7 @@ namespace Mc2Iw4x.Nbt
                 }
             }
 
+            surfaceHeights = new short[256];
             // Subtle north-slope height shading (classic Minecraft map relief!)
             for (int lz = 0; lz < 16; lz++)
                 for (int lx = 0; lx < 16; lx++)
@@ -422,10 +428,12 @@ namespace Mc2Iw4x.Nbt
                     int pi = cIdx * 4;
                     if (!filled[cIdx])
                     {
+                        surfaceHeights[cIdx] = short.MinValue;
                         bgra[pi + 0] = 34; bgra[pi + 1] = 26; bgra[pi + 2] = 22; bgra[pi + 3] = 255;
                         continue;
                     }
                     int h = heights[cIdx];
+                    surfaceHeights[cIdx] = (short)Math.Max(short.MinValue + 1, Math.Min(short.MaxValue, h));
                     int hN = (lz > 0 && filled[cIdx - 16]) ? heights[cIdx - 16] : h;
                     float shade = (h > hN) ? 1.14f : ((h < hN) ? 0.84f : 1.0f);
                     // Gentle altitude lift so tall roofs stand out from deep terrain

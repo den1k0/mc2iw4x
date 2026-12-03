@@ -290,9 +290,10 @@ namespace Mc2Iw4x.Gui
             // Right map panel
             var mapHost = new Panel { Dock = DockStyle.Fill, BackColor = BgDark, Padding = new Padding(0, 10, 10, 10) };
             _canvas.Dock = DockStyle.Fill;
-            _canvas.HoverChanged += (bx, bz, cx, cz, zoomPct, loaded, total) =>
+            _canvas.HoverChanged += (bx, by, bz, cx, cz, zoomPct, loaded, total) =>
             {
-                _lblHover.Text = $"Block ({bx}, {bz})  |  Chunk ({cx}, {cz})  |  Zoom {zoomPct}%  |  Tiles {loaded}/{total}";
+                string yStr = by.HasValue ? by.Value.ToString() : "--";
+                _lblHover.Text = $"Block (X: {bx}, Y: {yStr}, Z: {bz})  |  Chunk ({cx}, {cz})  |  Zoom {zoomPct}%  |  Tiles {loaded}/{total}";
             };
             _canvas.SelectionChanged += () => UpdateSelectionLabels();
             mapHost.Controls.Add(_canvas);
@@ -520,7 +521,7 @@ namespace Mc2Iw4x.Gui
 
         private sealed class ChunkMapCanvas : Control
         {
-            public event Action<int, int, int, int, int, int, int> HoverChanged;
+            public event Action<int, int?, int, int, int, int, int, int> HoverChanged;
             public event Action SelectionChanged;
 
             public bool HasSelection { get; private set; }
@@ -532,8 +533,13 @@ namespace Mc2Iw4x.Gui
             private string _regionDir;
             private HashSet<(int cx, int cz)> _existingChunks = new HashSet<(int cx, int cz)>();
             private readonly ConcurrentDictionary<(int cx, int cz), Bitmap> _tileCache = new ConcurrentDictionary<(int cx, int cz), Bitmap>();
+            private readonly ConcurrentDictionary<(int cx, int cz), short[]> _heightCache = new ConcurrentDictionary<(int cx, int cz), short[]>();
             private readonly ConcurrentDictionary<(int cx, int cz), byte> _queued = new ConcurrentDictionary<(int cx, int cz), byte>();
             private CancellationTokenSource _loaderCts;
+
+            private bool _hasHover;
+            private int _hoverBx, _hoverBz, _hoverCx, _hoverCz;
+            private int? _hoverBy;
 
             private float _camX = 0f; // Center in chunk coordinates
             private float _camZ = 0f;
@@ -560,7 +566,9 @@ namespace Mc2Iw4x.Gui
                 _loaderCts = null;
                 foreach (var bmp in _tileCache.Values) bmp?.Dispose();
                 _tileCache.Clear();
+                _heightCache.Clear();
                 _queued.Clear();
+                _hasHover = false;
             }
 
             public void LoadDimension(string regionDir, int spawnX, int spawnZ)
@@ -671,7 +679,7 @@ namespace Mc2Iw4x.Gui
                         {
                             if (ct.IsCancellationRequested) return;
                             if (!_queued.TryAdd(c, 1)) continue;
-                            byte[] bgra = AnvilWorldReader.RenderChunkPreviewTile(regDir, c.cx, c.cz);
+                            byte[] bgra = AnvilWorldReader.RenderChunkPreviewTile(regDir, c.cx, c.cz, out short[] surfH);
                             if (bgra != null)
                             {
                                 var bmp = new Bitmap(16, 16, PixelFormat.Format32bppArgb);
@@ -679,6 +687,7 @@ namespace Mc2Iw4x.Gui
                                 Marshal.Copy(bgra, 0, bd.Scan0, bgra.Length);
                                 bmp.UnlockBits(bd);
                                 _tileCache[c] = bmp;
+                                if (surfH != null) _heightCache[c] = surfH;
                             }
                             if (Environment.TickCount64 - lastRedraw >= 70)
                             {
@@ -746,9 +755,45 @@ namespace Mc2Iw4x.Gui
                     Invalidate();
                 }
 
-                var (hcx, hcz) = ScreenToChunk(e.Location);
+                UpdateHoverAt(e.Location);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (_hasHover)
+                {
+                    _hasHover = false;
+                    Invalidate();
+                }
+            }
+
+            private int? LookupSurfaceY(int bx, int bz, int cx, int cz)
+            {
+                if (_heightCache.TryGetValue((cx, cz), out var hArr) && hArr != null && hArr.Length == 256)
+                {
+                    int lx = bx - cx * 16;
+                    int lz = bz - cz * 16;
+                    if ((uint)lx < 16u && (uint)lz < 16u)
+                    {
+                        short v = hArr[lz * 16 + lx];
+                        if (v != short.MinValue) return v;
+                    }
+                }
+                return null;
+            }
+
+            private void UpdateHoverAt(Point pt)
+            {
+                var (hcx, hcz) = ScreenToChunk(pt);
                 int bx = (int)Math.Floor(hcx * 16f), bz = (int)Math.Floor(hcz * 16f);
-                HoverChanged?.Invoke(bx, bz, (int)Math.Floor(hcx), (int)Math.Floor(hcz), (int)Math.Round(_pxPerChunk / 16f * 100f), _tileCache.Count, _existingChunks.Count);
+                int cx = (int)Math.Floor(hcx), cz = (int)Math.Floor(hcz);
+                int? by = LookupSurfaceY(bx, bz, cx, cz);
+                bool changed = !_hasHover || _hoverBx != bx || _hoverBz != bz || _hoverBy != by;
+                _hasHover = true;
+                _hoverBx = bx; _hoverBz = bz; _hoverCx = cx; _hoverCz = cz; _hoverBy = by;
+                HoverChanged?.Invoke(bx, by, bz, cx, cz, (int)Math.Round(_pxPerChunk / 16f * 100f), _tileCache.Count, _existingChunks.Count);
+                if (changed) Invalidate();
             }
 
             protected override void OnMouseUp(MouseEventArgs e)
@@ -869,6 +914,29 @@ namespace Mc2Iw4x.Gui
                         using (var bb = new SolidBrush(Color.FromArgb(220, 16, 22, 34))) g.FillRectangle(bb, br);
                         using (var bp = new Pen(accent, 1.2f)) g.DrawRectangle(bp, br.X, br.Y, br.Width, br.Height);
                         using (var tb = new SolidBrush(accent)) g.DrawString(badge, f, tb, br.X + 6, br.Y + 2);
+                    }
+                }
+
+                // Hovered block highlight + top-right live X / Y / Z HUD overlay
+                if (_hasHover)
+                {
+                    if (!_hoverBy.HasValue) _hoverBy = LookupSurfaceY(_hoverBx, _hoverBz, _hoverCx, _hoverCz);
+                    if (_pxPerChunk >= 28f)
+                    {
+                        var hp0 = ChunkToScreen(_hoverBx / 16f, _hoverBz / 16f);
+                        float bpx = _pxPerChunk / 16f;
+                        using (var hp = new Pen(Color.FromArgb(190, 255, 255, 255), 1f))
+                            g.DrawRectangle(hp, hp0.X, hp0.Y, Math.Max(2f, bpx), Math.Max(2f, bpx));
+                    }
+                    string yText = _hoverBy.HasValue ? _hoverBy.Value.ToString() : "--";
+                    string hud = $"X: {_hoverBx}   Y: {yText}   Z: {_hoverBz}   •   Chunk ({_hoverCx}, {_hoverCz})";
+                    using (var f = new Font("Consolas", 9.2f, FontStyle.Bold))
+                    {
+                        var sz = g.MeasureString(hud, f);
+                        var hr = new RectangleF(Math.Max(8, Width - sz.Width - 22), 8, sz.Width + 14, sz.Height + 6);
+                        using (var hb = new SolidBrush(Color.FromArgb(228, 16, 22, 34))) g.FillRectangle(hb, hr);
+                        using (var hp = new Pen(Diamond, 1.2f)) g.DrawRectangle(hp, hr.X, hr.Y, hr.Width, hr.Height);
+                        using (var tb = new SolidBrush(FgLight)) g.DrawString(hud, f, tb, hr.X + 7, hr.Y + 3);
                     }
                 }
 
