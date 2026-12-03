@@ -50,8 +50,9 @@ namespace Mc2Iw4x.Textures
                 if (yCut == WY) yCut = Math.Max(6, WY - 3);
             }
 
-            // Build compact voxel grid with pre-resolved material indices (top + side)
+            // Build compact voxel grid with pre-resolved material indices (top + side), cached by block name
             var grid = new Cell[WX, WY, WZ];
+            var matCache = new System.Collections.Generic.Dictionary<string, (short Top, short Side)>(256);
             int minX = WX, maxX = 0, minY = WY, maxY = 0, minZ = WZ, maxZ = 0;
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < yCut; y++)
@@ -69,9 +70,13 @@ namespace Mc2Iw4x.Textures
 
                         bool snowy = (bn == "minecraft:grass_block" && y + 1 < WY &&
                             (vol.Blocks[x, y + 1, z].Name == "minecraft:snow" || vol.Blocks[x, y + 1, z].Name == "minecraft:snow_block"));
-                        short mTop = (short)cat.GetFaceMat(bs, 0, snowy);
-                        short mSide = (short)cat.GetFaceMat(bs, 2, snowy);
-                        grid[x, y, z] = new Cell { TopMat = mTop, SideMat = mSide, Kind = kind };
+                        string ck = snowy ? (bn + "#s") : bn;
+                        if (!matCache.TryGetValue(ck, out var ms))
+                        {
+                            ms = ((short)cat.GetFaceMat(bs, 0, snowy), (short)cat.GetFaceMat(bs, 2, snowy));
+                            matCache[ck] = ms;
+                        }
+                        grid[x, y, z] = new Cell { TopMat = ms.Top, SideMat = ms.Side, Kind = kind };
 
                         if (kind == 1 || kind == 2 || kind == 4)
                         {

@@ -18,6 +18,11 @@ namespace Mc2Iw4x.Iw4x
 
         public static void WriteAll(MapBuildConfig cfg, MinecraftWorldVolume vol, MaterialCatalog cat, WorldMesher mesher, MeshBuildResult mesh, Action<string> log = null)
         {
+            if (mesh.ColBoxes.Count >= 65500)
+                throw new InvalidOperationException($"Map has {mesh.ColBoxes.Count:N0} collision brushes, which exceeds IW4x's 65,535 ClipMap brush limit. Please select a smaller chunk region or tighter Y range.");
+            if (mesh.AllVerts.Count > 2200000)
+                throw new InvalidOperationException($"Map has {mesh.AllVerts.Count:N0} world vertices, which exceeds 32-bit IW4x ZoneBuilder memory limits (~2.2M verts). Please select a smaller chunk region or tighter Y range.");
+
             string mapName = MapBuildConfig.SanitizeMapName(cfg.MapName);
             string modSrc = Path.Combine(cfg.Iw4xDir, "mods", mapName + "_src");
             string zoneSource = Path.Combine(cfg.Iw4xDir, "zone_source");
@@ -867,11 +872,31 @@ namespace Mc2Iw4x.Iw4x
                 ushort lgMaxZ = (ushort)Math.Max(lgMinZ, Math.Min(4095, (int)Math.Ceiling(mesh.BzMax / 64.0f) + 2048 + 1));
                 if (lgMaxX - lgMinX + 1 > 510) lgMaxX = (ushort)(lgMinX + 509);
                 if (lgMaxY - lgMinY + 1 > 510) lgMaxY = (ushort)(lgMinY + 509);
-                if (lgMaxZ - lgMinZ + 1 > 64) lgMaxZ = (ushort)(lgMinZ + 63);
+                if (lgMaxZ - lgMinZ + 1 > 48) lgMaxZ = (ushort)(lgMinZ + 47);
 
+                // Keep total LightGrid entries <= 1,200,000 (~4.8 MB) so huge maps never exhaust 32-bit IW4x ZoneBuilder memory
                 int lgColCount = lgMaxX - lgMinX + 1;
                 int lgRowCount = lgMaxY - lgMinY + 1;
                 int lgZCount = lgMaxZ - lgMinZ + 1;
+                const int MaxLgEntries = 1200000;
+                if ((long)lgColCount * lgRowCount * lgZCount > MaxLgEntries)
+                {
+                    int maxZ = Math.Max(4, MaxLgEntries / Math.Max(1, lgColCount * lgRowCount));
+                    if (maxZ < lgZCount)
+                    {
+                        int midZ = (lgMinZ + lgMaxZ) / 2;
+                        lgMinZ = (ushort)Math.Max(0, midZ - maxZ / 2);
+                        lgMaxZ = (ushort)Math.Min(4095, lgMinZ + maxZ - 1);
+                        lgZCount = lgMaxZ - lgMinZ + 1;
+                    }
+                    // If still too large even at min Z, shrink XY around center
+                    while ((long)lgColCount * lgRowCount * lgZCount > MaxLgEntries && (lgColCount > 32 || lgRowCount > 32))
+                    {
+                        if (lgColCount >= lgRowCount && lgColCount > 32) { lgMinX++; lgMaxX--; lgColCount = lgMaxX - lgMinX + 1; }
+                        else if (lgRowCount > 32) { lgMinY++; lgMaxY--; lgRowCount = lgMaxY - lgMinY + 1; }
+                        else break;
+                    }
+                }
                 int lgEntryCount = lgRowCount * lgColCount * lgZCount;
 
                 var lgColors = new List<byte[]>();

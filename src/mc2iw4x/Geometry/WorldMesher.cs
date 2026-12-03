@@ -172,6 +172,36 @@ namespace Mc2Iw4x.Geometry
             EmitQuadExactUV(matIdx, a, b, c, d, 0, dv, du, dv, du, 0, 0, 0, normal);
         }
 
+        private void EmitQuadFlatColor(int matIdx, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, uint color)
+        {
+            float du = (b - a).Length() / _s;
+            float dv = (d - a).Length() / _s;
+            var sa = GetSurf(matIdx);
+            int baseV = sa.Verts.Count;
+            Vec3 n = normal.Normalized();
+            Vec3 tang = (b - a).Normalized();
+            if (tang.Length() < 1e-4f) tang = new Vec3(1, 0, 0);
+            uint pn = PackUnitVec(n), pt = PackUnitVec(tang);
+            Vec3[] pts = { a, b, c, d };
+            float[] us = { 0, du, du, 0 };
+            float[] vs = { dv, dv, 0, 0 };
+            bool isDyn = _dynSurfOverride != null;
+            for (int i = 0; i < 4; i++)
+            {
+                Vec3 wp = pts[i];
+                Vec3 p = isDyn ? (wp - _dynPivot) : wp;
+                sa.Verts.Add(new WorldVert
+                {
+                    Pos = p, BinormalSign = 1.0f, Color = color,
+                    U = us[i], V = vs[i], LmU = 0.5f, LmV = 0.5f, Normal = pn, Tangent = pt
+                });
+                if (p.X < sa.Min.X) sa.Min.X = p.X; if (p.Y < sa.Min.Y) sa.Min.Y = p.Y; if (p.Z < sa.Min.Z) sa.Min.Z = p.Z;
+                if (p.X > sa.Max.X) sa.Max.X = p.X; if (p.Y > sa.Max.Y) sa.Max.Y = p.Y; if (p.Z > sa.Max.Z) sa.Max.Z = p.Z;
+            }
+            sa.Indices.Add(baseV + 0); sa.Indices.Add(baseV + 2); sa.Indices.Add(baseV + 1);
+            sa.Indices.Add(baseV + 0); sa.Indices.Add(baseV + 3); sa.Indices.Add(baseV + 2);
+        }
+
         private void EmitQuadOriented(int matIdx, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, Vec3 topDir)
         {
             Vec3 eU = (b - a).Normalized();
@@ -307,72 +337,260 @@ namespace Mc2Iw4x.Geometry
                 : new HashSet<int>();
             _dynBlockKeys = dynBlockKeys;
 
-            // 1. Face-culled full opaque cubes
+            // Precompute fast O(1) opaque grid & iron_bars count once (avoids millions of string checks across all 6 face sweeps!)
+            var opaqueGrid = new bool[WX, WY, WZ];
+            var opaqueNameCache = new Dictionary<string, bool>(256);
+            int ironBarTotalCount = 0;
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < WY; y++)
                     for (int z = 0; z < WZ; z++)
                     {
-                        if (dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
                         var bs = world[x, y, z];
-                        if (!MaterialCatalog.IsFullOpaqueCube(bs)) continue;
-                        _curEmissive = WorldLighter.TryGetBlockEmission(bs, out _, out _curEmR, out _curEmG, out _curEmB);
-                        bool snowyAbove = (y + 1 < WY) && (world[x, y + 1, z].Name == "minecraft:snow" || world[x, y + 1, z].Name == "minecraft:snow_block");
-                        float x0 = Math.Min(MxToWx(x), MxToWx(x + 1)), x1 = Math.Max(MxToWx(x), MxToWx(x + 1));
-                        float y0 = MzToWy(z + 1), y1 = MzToWy(z);
-                        float z0 = MyToWz(y), z1 = MyToWz(y + 1);
-
-                        bool isPillar = MaterialCatalog.IsAxisPillar(bs.Name);
-                        bool isDir6 = bs.Name == "minecraft:piston" || bs.Name == "minecraft:sticky_piston" ||
-                                      bs.Name == "minecraft:command_block" || bs.Name == "minecraft:repeating_command_block" || bs.Name == "minecraft:chain_command_block" ||
-                                      bs.Name.EndsWith("shulker_box");
-                        bool useDirUV = (isPillar && (bs.Axis == "x" || bs.Axis == "z")) || isDir6;
-                        Vec3 topDir = new Vec3(0, 0, 1);
-                        if (isPillar)
+                        string bn = bs.Name;
+                        if (string.IsNullOrEmpty(bn) || bn == "minecraft:air" || bn == "minecraft:cave_air" || bn == "minecraft:void_air") continue;
+                        if (bn == "minecraft:iron_bars") { ironBarTotalCount++; continue; }
+                        if (dynBlockKeys.Count > 0 && dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
+                        bool op;
+                        if (bn.EndsWith("_slab") || bn == "minecraft:snow" || bn == "minecraft:piston" || bn == "minecraft:sticky_piston")
                         {
-                            if (bs.Axis == "x") topDir = new Vec3(1, 0, 0);
-                            else if (bs.Axis == "z") topDir = new Vec3(0, 1, 0);
+                            op = MaterialCatalog.IsFullOpaqueCube(bs);
                         }
-                        else if (isDir6)
+                        else if (!opaqueNameCache.TryGetValue(bn, out op))
                         {
-                            string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
-                            if (fc == "down") topDir = new Vec3(0, 0, -1);
-                            else if (fc == "east") topDir = new Vec3(1, 0, 0);
-                            else if (fc == "west") topDir = new Vec3(-1, 0, 0);
-                            else if (fc == "north") topDir = new Vec3(0, 1, 0);
-                            else if (fc == "south") topDir = new Vec3(0, -1, 0);
+                            op = MaterialCatalog.IsFullOpaqueCube(bs);
+                            opaqueNameCache[bn] = op;
                         }
-                        Action<int, Vec3, Vec3, Vec3, Vec3, Vec3> emitCubeFace = (mat, qa, qb, qc, qd, qn) =>
-                        {
-                            if (useDirUV && Math.Abs(Vec3.Dot(qn, topDir)) < 0.5f)
-                                EmitQuadOriented(mat, qa, qb, qc, qd, qn, topDir);
-                            else
-                                EmitQuad(mat, qa, qb, qc, qd, qn);
-                        };
-
-                        if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y + 1, z))
-                            emitCubeFace(_cat.GetFaceMat(bs, 0, snowyAbove), new Vec3(x0, y0, z1), new Vec3(x1, y0, z1), new Vec3(x1, y1, z1), new Vec3(x0, y1, z1), new Vec3(0, 0, 1));
-                        if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y - 1, z))
-                            emitCubeFace(_cat.GetFaceMat(bs, 1, snowyAbove), new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0), new Vec3(0, 0, -1));
-                        int dxE = _cfg.MirrorX ? -1 : 1;
-                        if (!IsBlockOpaqueAt(world, WX, WY, WZ, x + dxE, y, z))
-                            emitCubeFace(_cat.GetFaceMat(bs, 2, snowyAbove), new Vec3(x1, y0, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), new Vec3(1, 0, 0));
-                        if (!IsBlockOpaqueAt(world, WX, WY, WZ, x - dxE, y, z))
-                            emitCubeFace(_cat.GetFaceMat(bs, 3, snowyAbove), new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x0, y0, z1), new Vec3(x0, y1, z1), new Vec3(-1, 0, 0));
-                        if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z - 1))
-                            emitCubeFace(_cat.GetFaceMat(bs, 4, snowyAbove), new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), new Vec3(0, 1, 0));
-                        if (!IsBlockOpaqueAt(world, WX, WY, WZ, x, y, z + 1))
-                            emitCubeFace(_cat.GetFaceMat(bs, 5, snowyAbove), new Vec3(x0, y0, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1), new Vec3(0, -1, 0));
+                        opaqueGrid[x, y, z] = op;
                     }
+            bool compactIronBars = ironBarTotalCount > 350;
+
+            // 1. Face-culled & 2D greedy-merged full opaque cubes (preserves smooth lighting gradients and directional UVs,
+            //    while merging uniform coplanar faces into maximal <=32x32 quads and culling invisible outer void faces!)
+            {
+                int dxE = _cfg.MirrorX ? -1 : 1;
+                Func<BlockState, (bool useDirUV, Vec3 topDir)> getDirInfo = bs =>
+                {
+                    bool isPillar = MaterialCatalog.IsAxisPillar(bs.Name);
+                    bool isDir6 = bs.Name == "minecraft:piston" || bs.Name == "minecraft:sticky_piston" ||
+                                  bs.Name == "minecraft:command_block" || bs.Name == "minecraft:repeating_command_block" || bs.Name == "minecraft:chain_command_block" ||
+                                  bs.Name.EndsWith("shulker_box");
+                    bool useDirUV = (isPillar && (bs.Axis == "x" || bs.Axis == "z")) || isDir6;
+                    Vec3 topDir = new Vec3(0, 0, 1);
+                    if (isPillar)
+                    {
+                        if (bs.Axis == "x") topDir = new Vec3(1, 0, 0);
+                        else if (bs.Axis == "z") topDir = new Vec3(0, 1, 0);
+                    }
+                    else if (isDir6)
+                    {
+                        string fc = string.IsNullOrEmpty(bs.Facing) ? "up" : bs.Facing;
+                        if (fc == "down") topDir = new Vec3(0, 0, -1);
+                        else if (fc == "east") topDir = new Vec3(1, 0, 0);
+                        else if (fc == "west") topDir = new Vec3(-1, 0, 0);
+                        else if (fc == "north") topDir = new Vec3(0, 1, 0);
+                        else if (fc == "south") topDir = new Vec3(0, -1, 0);
+                    }
+                    return (useDirUV, topDir);
+                };
+
+                Action<int, int, int, int, int, int, Vec3, int[,], uint[,]> evalFace = (x, y, z, u, v, faceId, qn, matGrid, colGrid) =>
+                {
+                    var bs = world[x, y, z];
+                    _curEmissive = WorldLighter.TryGetBlockEmission(bs, out _, out _curEmR, out _curEmG, out _curEmB);
+                    bool snowyAbove = (y + 1 < WY) && (world[x, y + 1, z].Name == "minecraft:snow" || world[x, y + 1, z].Name == "minecraft:snow_block");
+                    int mat = _cat.GetFaceMat(bs, faceId, snowyAbove);
+
+                    float x0 = Math.Min(MxToWx(x), MxToWx(x + 1)), x1 = Math.Max(MxToWx(x), MxToWx(x + 1));
+                    float y0 = MzToWy(z + 1), y1 = MzToWy(z);
+                    float z0 = MyToWz(y), z1 = MyToWz(y + 1);
+                    Vec3 qa, qb, qc, qd;
+                    switch (faceId)
+                    {
+                        case 0: qa = new Vec3(x0, y0, z1); qb = new Vec3(x1, y0, z1); qc = new Vec3(x1, y1, z1); qd = new Vec3(x0, y1, z1); break;
+                        case 1: qa = new Vec3(x0, y1, z0); qb = new Vec3(x1, y1, z0); qc = new Vec3(x1, y0, z0); qd = new Vec3(x0, y0, z0); break;
+                        case 2: qa = new Vec3(x1, y0, z0); qb = new Vec3(x1, y1, z0); qc = new Vec3(x1, y1, z1); qd = new Vec3(x1, y0, z1); break;
+                        case 3: qa = new Vec3(x0, y1, z0); qb = new Vec3(x0, y0, z0); qc = new Vec3(x0, y0, z1); qd = new Vec3(x0, y1, z1); break;
+                        case 4: qa = new Vec3(x1, y1, z0); qb = new Vec3(x0, y1, z0); qc = new Vec3(x0, y1, z1); qd = new Vec3(x1, y1, z1); break;
+                        default: qa = new Vec3(x0, y0, z0); qb = new Vec3(x1, y0, z0); qc = new Vec3(x1, y0, z1); qd = new Vec3(x0, y0, z1); break;
+                    }
+
+                    var di = getDirInfo(bs);
+                    if (di.useDirUV && Math.Abs(Vec3.Dot(qn, di.topDir)) < 0.5f)
+                    {
+                        EmitQuadOriented(mat, qa, qb, qc, qd, qn, di.topDir);
+                        return;
+                    }
+
+                    uint c0 = ComputeVertexColor(qa, qn);
+                    uint c1 = ComputeVertexColor(qb, qn);
+                    uint c2 = ComputeVertexColor(qc, qn);
+                    uint c3 = ComputeVertexColor(qd, qn);
+                    if (c0 == c1 && c1 == c2 && c2 == c3)
+                    {
+                        matGrid[u, v] = mat + 1;
+                        colGrid[u, v] = c0;
+                    }
+                    else
+                    {
+                        EmitQuad(mat, qa, qb, qc, qd, qn);
+                    }
+                };
+
+                Action<int, int, int[,], uint[,], Action<int, int, int, int, int, uint>> greedyFlush = (nu, nv, matGrid, colGrid, emitRect) =>
+                {
+                    for (int v = 0; v < nv; v++)
+                    {
+                        for (int u = 0; u < nu; u++)
+                        {
+                            int m1 = matGrid[u, v];
+                            if (m1 == 0) continue;
+                            uint col = colGrid[u, v];
+                            int w = 1;
+                            while (u + w < nu && w < 32 && matGrid[u + w, v] == m1 && colGrid[u + w, v] == col) w++;
+                            int h = 1;
+                            while (v + h < nv && h < 32)
+                            {
+                                bool ok = true;
+                                for (int iu = 0; iu < w; iu++)
+                                    if (matGrid[u + iu, v + h] != m1 || colGrid[u + iu, v + h] != col) { ok = false; break; }
+                                if (!ok) break;
+                                h++;
+                            }
+                            for (int iv = 0; iv < h; iv++)
+                                for (int iu = 0; iu < w; iu++)
+                                    matGrid[u + iu, v + iv] = 0;
+                            emitRect(m1 - 1, u, v, w, h, col);
+                        }
+                    }
+                };
+
+                // Face 0 (+Z Top) & Face 1 (-Z Bottom, skip y==0 void underside)
+                {
+                    var mg0 = new int[WX, WZ]; var cg0 = new uint[WX, WZ];
+                    var mg1 = new int[WX, WZ]; var cg1 = new uint[WX, WZ];
+                    Vec3 nTop = new Vec3(0, 0, 1), nBot = new Vec3(0, 0, -1);
+                    for (int y = 0; y < WY; y++)
+                    {
+                        for (int x = 0; x < WX; x++)
+                            for (int z = 0; z < WZ; z++)
+                            {
+                                if (!opaqueGrid[x, y, z]) continue;
+                                if (y + 1 >= WY || !opaqueGrid[x, y + 1, z])
+                                    evalFace(x, y, z, x, z, 0, nTop, mg0, cg0);
+                                if (y > 0 && !opaqueGrid[x, y - 1, z])
+                                    evalFace(x, y, z, x, z, 1, nBot, mg1, cg1);
+                            }
+                        float z1 = MyToWz(y + 1), z0 = MyToWz(y);
+                        greedyFlush(WX, WZ, mg0, cg0, (mat, u, v, w, h, col) =>
+                        {
+                            float xa = Math.Min(MxToWx(u), MxToWx(u + w)), xb = Math.Max(MxToWx(u), MxToWx(u + w));
+                            float ya = MzToWy(v + h), yb = MzToWy(v);
+                            EmitQuadFlatColor(mat, new Vec3(xa, ya, z1), new Vec3(xb, ya, z1), new Vec3(xb, yb, z1), new Vec3(xa, yb, z1), nTop, col);
+                        });
+                        if (y > 0)
+                        {
+                            greedyFlush(WX, WZ, mg1, cg1, (mat, u, v, w, h, col) =>
+                            {
+                                float xa = Math.Min(MxToWx(u), MxToWx(u + w)), xb = Math.Max(MxToWx(u), MxToWx(u + w));
+                                float ya = MzToWy(v + h), yb = MzToWy(v);
+                                EmitQuadFlatColor(mat, new Vec3(xa, yb, z0), new Vec3(xb, yb, z0), new Vec3(xb, ya, z0), new Vec3(xa, ya, z0), nBot, col);
+                            });
+                        }
+                    }
+                }
+
+                // Face 2 (+X) & Face 3 (-X), skipping outer world perimeter faces flush with sky containment walls
+                {
+                    var mg2 = new int[WZ, WY]; var cg2 = new uint[WZ, WY];
+                    var mg3 = new int[WZ, WY]; var cg3 = new uint[WZ, WY];
+                    Vec3 nPX = new Vec3(1, 0, 0), nNX = new Vec3(-1, 0, 0);
+                    for (int x = 0; x < WX; x++)
+                    {
+                        bool inE = (x + dxE >= 0 && x + dxE < WX);
+                        bool inW = (x - dxE >= 0 && x - dxE < WX);
+                        for (int y = 0; y < WY; y++)
+                            for (int z = 0; z < WZ; z++)
+                            {
+                                if (!opaqueGrid[x, y, z]) continue;
+                                if (inE && !opaqueGrid[x + dxE, y, z])
+                                    evalFace(x, y, z, z, y, 2, nPX, mg2, cg2);
+                                if (inW && !opaqueGrid[x - dxE, y, z])
+                                    evalFace(x, y, z, z, y, 3, nNX, mg3, cg3);
+                            }
+                        float x0 = Math.Min(MxToWx(x), MxToWx(x + 1)), x1 = Math.Max(MxToWx(x), MxToWx(x + 1));
+                        if (inE)
+                        {
+                            greedyFlush(WZ, WY, mg2, cg2, (mat, u, v, w, h, col) =>
+                            {
+                                float ya = MzToWy(u + w), yb = MzToWy(u);
+                                float za = MyToWz(v), zb = MyToWz(v + h);
+                                EmitQuadFlatColor(mat, new Vec3(x1, ya, za), new Vec3(x1, yb, za), new Vec3(x1, yb, zb), new Vec3(x1, ya, zb), nPX, col);
+                            });
+                        }
+                        if (inW)
+                        {
+                            greedyFlush(WZ, WY, mg3, cg3, (mat, u, v, w, h, col) =>
+                            {
+                                float ya = MzToWy(u + w), yb = MzToWy(u);
+                                float za = MyToWz(v), zb = MyToWz(v + h);
+                                EmitQuadFlatColor(mat, new Vec3(x0, yb, za), new Vec3(x0, ya, za), new Vec3(x0, ya, zb), new Vec3(x0, yb, zb), nNX, col);
+                            });
+                        }
+                    }
+                }
+
+                // Face 4 (+Y North) & Face 5 (-Y South), skipping outer world perimeter faces
+                {
+                    var mg4 = new int[WX, WY]; var cg4 = new uint[WX, WY];
+                    var mg5 = new int[WX, WY]; var cg5 = new uint[WX, WY];
+                    Vec3 nPY = new Vec3(0, 1, 0), nNY = new Vec3(0, -1, 0);
+                    for (int z = 0; z < WZ; z++)
+                    {
+                        bool inN = (z > 0);
+                        bool inS = (z + 1 < WZ);
+                        for (int x = 0; x < WX; x++)
+                            for (int y = 0; y < WY; y++)
+                            {
+                                if (!opaqueGrid[x, y, z]) continue;
+                                if (inN && !opaqueGrid[x, y, z - 1])
+                                    evalFace(x, y, z, x, y, 4, nPY, mg4, cg4);
+                                if (inS && !opaqueGrid[x, y, z + 1])
+                                    evalFace(x, y, z, x, y, 5, nNY, mg5, cg5);
+                            }
+                        float y0 = MzToWy(z + 1), y1 = MzToWy(z);
+                        if (inN)
+                        {
+                            greedyFlush(WX, WY, mg4, cg4, (mat, u, v, w, h, col) =>
+                            {
+                                float xa = Math.Min(MxToWx(u), MxToWx(u + w)), xb = Math.Max(MxToWx(u), MxToWx(u + w));
+                                float za = MyToWz(v), zb = MyToWz(v + h);
+                                EmitQuadFlatColor(mat, new Vec3(xb, y1, za), new Vec3(xa, y1, za), new Vec3(xa, y1, zb), new Vec3(xb, y1, zb), nPY, col);
+                            });
+                        }
+                        if (inS)
+                        {
+                            greedyFlush(WX, WY, mg5, cg5, (mat, u, v, w, h, col) =>
+                            {
+                                float xa = Math.Min(MxToWx(u), MxToWx(u + w)), xb = Math.Max(MxToWx(u), MxToWx(u + w));
+                                float za = MyToWz(v), zb = MyToWz(v + h);
+                                EmitQuadFlatColor(mat, new Vec3(xa, y0, za), new Vec3(xb, y0, za), new Vec3(xb, y0, zb), new Vec3(xa, y0, zb), nNY, col);
+                            });
+                        }
+                    }
+                }
+            }
 
             // 2. Non-cube, transparent, directional, and detailed 3D Minecraft blocks
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < WY; y++)
                     for (int z = 0; z < WZ; z++)
                     {
-                        if (dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
+                        if (opaqueGrid[x, y, z]) continue;
                         var bs = world[x, y, z];
                         string n = bs.Name;
-                        if (MaterialCatalog.IsAirLike(n) || n == "minecraft:barrier" || MaterialCatalog.IsFullOpaqueCube(bs)) continue;
+                        if (string.IsNullOrEmpty(n) || n == "minecraft:air" || n == "minecraft:cave_air" || n == "minecraft:void_air" || n == "minecraft:barrier") continue;
+                        if (dynBlockKeys.Count > 0 && dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
+                        if (MaterialCatalog.IsAirLike(n)) continue;
                         _curEmissive = WorldLighter.TryGetBlockEmission(bs, out _, out _curEmR, out _curEmG, out _curEmB);
 
                         float x0 = Math.Min(MxToWx(x), MxToWx(x + 1)), x1 = Math.Max(MxToWx(x), MxToWx(x + 1));
@@ -610,11 +828,41 @@ namespace Mc2Iw4x.Geometry
                             continue;
                         }
 
-                        // Iron Bars (TRUE 3D 2px-thick extruded voxel bars with exact 1:1 UVs from iron_bars.png!)
+                        // Iron Bars (TRUE 3D 2px-thick extruded voxel bars on small maps, or crisp 2px alpha-cutout panels on large maps!)
                         if (n == "minecraft:iron_bars")
                         {
-                            int mBar = _cat.RegisterMinecraftMat("iron_bars_3d", "iron_bars", false, false, true, 13, 255, 255, 255, false, 0, null, false);
                             bool ce = bs.FaceE, cw = bs.FaceW, cn = bs.FaceN, cs2 = bs.FaceS;
+                            if (compactIronBars)
+                            {
+                                int mBarCut = _cat.RegisterMinecraftMat("iron_bars_cut", "iron_bars", false, true, true, 13, 255, 255, 255, false, 0, null, false);
+                                float py0 = ym - px, py1 = ym + px, px0 = xm - px, px1 = xm + px;
+                                if (!ce && !cw && !cn && !cs2)
+                                {
+                                    EmitBoxExactUV(mBarCut, new Vec3(px0, py0, z0), new Vec3(px1, py1, z1), 7f/16f, 0, 9f/16f, 1, 7f/16f, 7f/16f, 9f/16f, 9f/16f, 7f/16f, 7f/16f, 9f/16f, 9f/16f);
+                                    _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 1.5f*px, ym - 1.5f*px, z0), Max = new Vec3(xm + 1.5f*px, ym + 1.5f*px, z1), MatIdx = MaterialCatalog.CMAT_METAL });
+                                    continue;
+                                }
+                                if (ce && cw && !cn && !cs2)
+                                {
+                                    EmitQuadExactUV(mBarCut, new Vec3(x0, py0, z0), new Vec3(x1, py0, z0), new Vec3(x1, py0, z1), new Vec3(x0, py0, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(0, -1, 0));
+                                    EmitQuadExactUV(mBarCut, new Vec3(x1, py1, z0), new Vec3(x0, py1, z0), new Vec3(x0, py1, z1), new Vec3(x1, py1, z1), 1, 1, 0, 1, 0, 0, 1, 0, new Vec3(0, 1, 0));
+                                    _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - 2f, z0), Max = new Vec3(x1, ym + 2f, z1), MatIdx = MaterialCatalog.CMAT_METAL });
+                                    continue;
+                                }
+                                if (cn && cs2 && !ce && !cw)
+                                {
+                                    EmitQuadExactUV(mBarCut, new Vec3(px1, y0, z0), new Vec3(px1, y1, z0), new Vec3(px1, y1, z1), new Vec3(px1, y0, z1), 0, 1, 1, 1, 1, 0, 0, 0, new Vec3(1, 0, 0));
+                                    EmitQuadExactUV(mBarCut, new Vec3(px0, y1, z0), new Vec3(px0, y0, z0), new Vec3(px0, y0, z1), new Vec3(px0, y1, z1), 1, 1, 0, 1, 0, 0, 1, 0, new Vec3(-1, 0, 0));
+                                    _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, y0, z0), Max = new Vec3(xm + 2f, y1, z1), MatIdx = MaterialCatalog.CMAT_METAL });
+                                    continue;
+                                }
+                                if (ce) { EmitQuadExactUV(mBarCut, new Vec3(xm, py0, z0), new Vec3(x1, py0, z0), new Vec3(x1, py0, z1), new Vec3(xm, py0, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(0, -1, 0)); EmitQuadExactUV(mBarCut, new Vec3(x1, py1, z0), new Vec3(xm, py1, z0), new Vec3(xm, py1, z1), new Vec3(x1, py1, z1), 1, 1, 0.5f, 1, 0.5f, 0, 1, 0, new Vec3(0, 1, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm, ym - 2f, z0), Max = new Vec3(x1, ym + 2f, z1), MatIdx = MaterialCatalog.CMAT_METAL }); }
+                                if (cw) { EmitQuadExactUV(mBarCut, new Vec3(x0, py0, z0), new Vec3(xm, py0, z0), new Vec3(xm, py0, z1), new Vec3(x0, py0, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(0, -1, 0)); EmitQuadExactUV(mBarCut, new Vec3(xm, py1, z0), new Vec3(x0, py1, z0), new Vec3(x0, py1, z1), new Vec3(xm, py1, z1), 0.5f, 1, 0, 1, 0, 0, 0.5f, 0, new Vec3(0, 1, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(x0, ym - 2f, z0), Max = new Vec3(xm, ym + 2f, z1), MatIdx = MaterialCatalog.CMAT_METAL }); }
+                                if (cn) { EmitQuadExactUV(mBarCut, new Vec3(px1, ym, z0), new Vec3(px1, y1, z0), new Vec3(px1, y1, z1), new Vec3(px1, ym, z1), 0.5f, 1, 1, 1, 1, 0, 0.5f, 0, new Vec3(1, 0, 0)); EmitQuadExactUV(mBarCut, new Vec3(px0, y1, z0), new Vec3(px0, ym, z0), new Vec3(px0, ym, z1), new Vec3(px0, y1, z1), 1, 1, 0.5f, 1, 0.5f, 0, 1, 0, new Vec3(-1, 0, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, ym, z0), Max = new Vec3(xm + 2f, y1, z1), MatIdx = MaterialCatalog.CMAT_METAL }); }
+                                if (cs2) { EmitQuadExactUV(mBarCut, new Vec3(px1, y0, z0), new Vec3(px1, ym, z0), new Vec3(px1, ym, z1), new Vec3(px1, y0, z1), 0, 1, 0.5f, 1, 0.5f, 0, 0, 0, new Vec3(1, 0, 0)); EmitQuadExactUV(mBarCut, new Vec3(px0, ym, z0), new Vec3(px0, y0, z0), new Vec3(px0, y0, z1), new Vec3(px0, ym, z1), 0.5f, 1, 0, 1, 0, 0, 0.5f, 0, new Vec3(-1, 0, 0)); _extraColBoxes.Add(new ColBox { Min = new Vec3(xm - 2f, y0, z0), Max = new Vec3(xm + 2f, ym, z1), MatIdx = MaterialCatalog.CMAT_METAL }); }
+                                continue;
+                            }
+                            int mBar = _cat.RegisterMinecraftMat("iron_bars_3d", "iron_bars", false, false, true, 13, 255, 255, 255, false, 0, null, false);
                             Action<float, float, float, float, float, float, float, float> emitStrutX = (ax0, ax1, az0, az1, u0, v0, u1, v1) =>
                                 EmitBoxExactUV(mBar, new Vec3(ax0, ym - px, az0), new Vec3(ax1, ym + px, az1), u0, v0, u1, v1, u0, v0, u1, v1, u0, v0, u1, v1);
                             Action<float, float, float, float, float, float, float, float> emitStrutY = (ay0, ay1, az0, az1, u0, v0, u1, v1) =>
@@ -2908,56 +3156,80 @@ namespace Mc2Iw4x.Geometry
             EmitQuad(skyMat, new Vec3(skyX1, skyY0, skyZ0), new Vec3(skyX0, skyY0, skyZ0), new Vec3(skyX0, skyY0, skyZ1), new Vec3(skyX1, skyY0, skyZ1), new Vec3(0, 1, 0));
             EmitQuad(skyMat, new Vec3(skyX0, skyY1, skyZ0), new Vec3(skyX1, skyY1, skyZ0), new Vec3(skyX1, skyY1, skyZ1), new Vec3(skyX0, skyY1, skyZ1), new Vec3(0, -1, 0));
 
-            // 4. Greedy-merged collision boxes for opaque cubes + barriers + extra boxes + perimeter
+            // 4. Greedy-merged collision boxes for opaque cubes + barriers + merged extra boxes + perimeter
             var solidGrid = new int[WX, WY, WZ];
+            var colMatCache = new Dictionary<string, int>(256);
             for (int x = 0; x < WX; x++)
                 for (int y = 0; y < WY; y++)
                     for (int z = 0; z < WZ; z++)
                     {
-                        if (dynBlockKeys.Contains(_vol.BlockKey(x, y, z))) continue;
-                        var bs = world[x, y, z];
-                        if (bs.Name == "minecraft:barrier") solidGrid[x, y, z] = MaterialCatalog.CMAT_SKY + 1;
-                        else if (MaterialCatalog.IsFullOpaqueCube(bs)) solidGrid[x, y, z] = MaterialCatalog.BlockColMat(bs.Name) + 1;
+                        if (opaqueGrid[x, y, z])
+                        {
+                            string bn = world[x, y, z].Name;
+                            if (!colMatCache.TryGetValue(bn, out int cmId)) { cmId = MaterialCatalog.BlockColMat(bn) + 1; colMatCache[bn] = cmId; }
+                            solidGrid[x, y, z] = cmId;
+                        }
+                        else if (world[x, y, z].Name == "minecraft:barrier")
+                        {
+                            solidGrid[x, y, z] = MaterialCatalog.CMAT_SKY + 1;
+                        }
                     }
 
-            var visited = new bool[WX, WY, WZ];
-            for (int y = 0; y < WY; y++)
-                for (int z = 0; z < WZ; z++)
-                    for (int x = 0; x < WX; x++)
-                    {
-                        int m1 = solidGrid[x, y, z];
-                        if (m1 == 0 || visited[x, y, z]) continue;
-                        int w = 1; while (x + w < WX && solidGrid[x + w, y, z] == m1 && !visited[x + w, y, z]) w++;
-                        int d = 1;
-                        while (z + d < WZ)
+            Func<bool, List<ColBox>> greedyMergeSolid = ignoreMatDiff =>
+            {
+                var boxes = new List<ColBox>();
+                var vis = new bool[WX, WY, WZ];
+                for (int y = 0; y < WY; y++)
+                    for (int z = 0; z < WZ; z++)
+                        for (int x = 0; x < WX; x++)
                         {
-                            bool ok = true;
-                            for (int ix = 0; ix < w; ix++) if (solidGrid[x + ix, y, z + d] != m1 || visited[x + ix, y, z + d]) { ok = false; break; }
-                            if (!ok) break; d++;
-                        }
-                        int h = 1;
-                        while (y + h < WY)
-                        {
-                            bool ok = true;
-                            for (int iz = 0; iz < d && ok; iz++)
-                                for (int ix = 0; ix < w; ix++)
-                                    if (solidGrid[x + ix, y + h, z + iz] != m1 || visited[x + ix, y + h, z + iz]) { ok = false; break; }
-                            if (!ok) break; h++;
-                        }
-                        for (int iy = 0; iy < h; iy++)
-                            for (int iz = 0; iz < d; iz++)
-                                for (int ix = 0; ix < w; ix++)
-                                    visited[x + ix, y + iy, z + iz] = true;
+                            int m1 = solidGrid[x, y, z];
+                            if (m1 == 0 || vis[x, y, z]) continue;
+                            bool isSky = (m1 == MaterialCatalog.CMAT_SKY + 1);
+                            Func<int, bool> match = mv => mv != 0 && (ignoreMatDiff ? ((mv == MaterialCatalog.CMAT_SKY + 1) == isSky) : (mv == m1));
+                            int w = 1; while (x + w < WX && match(solidGrid[x + w, y, z]) && !vis[x + w, y, z]) w++;
+                            int d = 1;
+                            while (z + d < WZ)
+                            {
+                                bool ok = true;
+                                for (int ix = 0; ix < w; ix++) if (!match(solidGrid[x + ix, y, z + d]) || vis[x + ix, y, z + d]) { ok = false; break; }
+                                if (!ok) break; d++;
+                            }
+                            int h = 1;
+                            while (y + h < WY)
+                            {
+                                bool ok = true;
+                                for (int iz = 0; iz < d && ok; iz++)
+                                    for (int ix = 0; ix < w; ix++)
+                                        if (!match(solidGrid[x + ix, y + h, z + iz]) || vis[x + ix, y + h, z + iz]) { ok = false; break; }
+                                if (!ok) break; h++;
+                            }
+                            for (int iy = 0; iy < h; iy++)
+                                for (int iz = 0; iz < d; iz++)
+                                    for (int ix = 0; ix < w; ix++)
+                                        vis[x + ix, y + iy, z + iz] = true;
 
-                        float bx0 = Math.Min(MxToWx(x), MxToWx(x + w)), bx1 = Math.Max(MxToWx(x), MxToWx(x + w));
-                        res.ColBoxes.Add(new ColBox
-                        {
-                            Min = new Vec3(bx0, MzToWy(z + d), MyToWz(y)),
-                            Max = new Vec3(bx1, MzToWy(z), MyToWz(y + h)),
-                            MatIdx = m1 - 1
-                        });
-                    }
-            res.ColBoxes.AddRange(_extraColBoxes);
+                            float bx0 = Math.Min(MxToWx(x), MxToWx(x + w)), bx1 = Math.Max(MxToWx(x), MxToWx(x + w));
+                            boxes.Add(new ColBox
+                            {
+                                Min = new Vec3(bx0, MzToWy(z + d), MyToWz(y)),
+                                Max = new Vec3(bx1, MzToWy(z), MyToWz(y + h)),
+                                MatIdx = m1 - 1
+                            });
+                        }
+                return boxes;
+            };
+
+            var mergedExtra = MergeExtraColBoxes(_extraColBoxes);
+            var solidBoxes = greedyMergeSolid(false);
+            if (solidBoxes.Count + mergedExtra.Count > 45000)
+            {
+                int prevCnt = solidBoxes.Count;
+                solidBoxes = greedyMergeSolid(true);
+                log?.Invoke($"Large map collision optimization: merged speckled solid terrain from {prevCnt:N0} -> {solidBoxes.Count:N0} brushes to stay safely under IW4x 65,535 brush limit.");
+            }
+            res.ColBoxes.AddRange(solidBoxes);
+            res.ColBoxes.AddRange(mergedExtra);
 
             // 4b. Greedy-merged lava hazard AABBs (used by GSC lavaDamageMonitor to burn players who touch lava!)
             var lavaGrid = new bool[WX, WY, WZ];
@@ -3225,6 +3497,114 @@ namespace Mc2Iw4x.Geometry
 
             log?.Invoke($"Meshed world: {res.Surfaces.Count} surfaces, {res.AllVerts.Count:N0} verts, {res.AllIndices.Count / 3:N0} tris, {res.ColBoxes.Count:N0} collision brushes");
             return res;
+        }
+
+        private static List<ColBox> MergeExtraColBoxes(List<ColBox> src)
+        {
+            if (src == null || src.Count < 2) return src ?? new List<ColBox>();
+            // 3-pass exact AABB coalescing (along X, then Y, then Z) for slabs, dirt paths, iron bars, glass panes, snow layers, etc.
+            var list = new List<ColBox>(src);
+            Func<float, int> q = v => (int)Math.Round(v * 20.0f); // 0.05u precision
+
+            // Pass X
+            list.Sort((a, b) =>
+            {
+                int c = a.MatIdx.CompareTo(b.MatIdx); if (c != 0) return c;
+                c = q(a.Min.Z).CompareTo(q(b.Min.Z)); if (c != 0) return c;
+                c = q(a.Max.Z).CompareTo(q(b.Max.Z)); if (c != 0) return c;
+                c = q(a.Min.Y).CompareTo(q(b.Min.Y)); if (c != 0) return c;
+                c = q(a.Max.Y).CompareTo(q(b.Max.Y)); if (c != 0) return c;
+                return a.Min.X.CompareTo(b.Min.X);
+            });
+            var passX = new List<ColBox>(list.Count);
+            foreach (var b in list)
+            {
+                if (passX.Count > 0)
+                {
+                    var prev = passX[passX.Count - 1];
+                    if (prev.MatIdx == b.MatIdx &&
+                        q(prev.Min.Z) == q(b.Min.Z) && q(prev.Max.Z) == q(b.Max.Z) &&
+                        q(prev.Min.Y) == q(b.Min.Y) && q(prev.Max.Y) == q(b.Max.Y) &&
+                        b.Min.X <= prev.Max.X + 0.08f && b.Max.X >= prev.Min.X - 0.08f)
+                    {
+                        passX[passX.Count - 1] = new ColBox
+                        {
+                            Min = new Vec3(Math.Min(prev.Min.X, b.Min.X), prev.Min.Y, prev.Min.Z),
+                            Max = new Vec3(Math.Max(prev.Max.X, b.Max.X), prev.Max.Y, prev.Max.Z),
+                            MatIdx = prev.MatIdx
+                        };
+                        continue;
+                    }
+                }
+                passX.Add(b);
+            }
+
+            // Pass Y
+            passX.Sort((a, b) =>
+            {
+                int c = a.MatIdx.CompareTo(b.MatIdx); if (c != 0) return c;
+                c = q(a.Min.Z).CompareTo(q(b.Min.Z)); if (c != 0) return c;
+                c = q(a.Max.Z).CompareTo(q(b.Max.Z)); if (c != 0) return c;
+                c = q(a.Min.X).CompareTo(q(b.Min.X)); if (c != 0) return c;
+                c = q(a.Max.X).CompareTo(q(b.Max.X)); if (c != 0) return c;
+                return a.Min.Y.CompareTo(b.Min.Y);
+            });
+            var passY = new List<ColBox>(passX.Count);
+            foreach (var b in passX)
+            {
+                if (passY.Count > 0)
+                {
+                    var prev = passY[passY.Count - 1];
+                    if (prev.MatIdx == b.MatIdx &&
+                        q(prev.Min.Z) == q(b.Min.Z) && q(prev.Max.Z) == q(b.Max.Z) &&
+                        q(prev.Min.X) == q(b.Min.X) && q(prev.Max.X) == q(b.Max.X) &&
+                        b.Min.Y <= prev.Max.Y + 0.08f && b.Max.Y >= prev.Min.Y - 0.08f)
+                    {
+                        passY[passY.Count - 1] = new ColBox
+                        {
+                            Min = new Vec3(prev.Min.X, Math.Min(prev.Min.Y, b.Min.Y), prev.Min.Z),
+                            Max = new Vec3(prev.Max.X, Math.Max(prev.Max.Y, b.Max.Y), prev.Max.Z),
+                            MatIdx = prev.MatIdx
+                        };
+                        continue;
+                    }
+                }
+                passY.Add(b);
+            }
+
+            // Pass Z
+            passY.Sort((a, b) =>
+            {
+                int c = a.MatIdx.CompareTo(b.MatIdx); if (c != 0) return c;
+                c = q(a.Min.X).CompareTo(q(b.Min.X)); if (c != 0) return c;
+                c = q(a.Max.X).CompareTo(q(b.Max.X)); if (c != 0) return c;
+                c = q(a.Min.Y).CompareTo(q(b.Min.Y)); if (c != 0) return c;
+                c = q(a.Max.Y).CompareTo(q(b.Max.Y)); if (c != 0) return c;
+                return a.Min.Z.CompareTo(b.Min.Z);
+            });
+            var passZ = new List<ColBox>(passY.Count);
+            foreach (var b in passY)
+            {
+                if (passZ.Count > 0)
+                {
+                    var prev = passZ[passZ.Count - 1];
+                    if (prev.MatIdx == b.MatIdx &&
+                        q(prev.Min.X) == q(b.Min.X) && q(prev.Max.X) == q(b.Max.X) &&
+                        q(prev.Min.Y) == q(b.Min.Y) && q(prev.Max.Y) == q(b.Max.Y) &&
+                        b.Min.Z <= prev.Max.Z + 0.08f && b.Max.Z >= prev.Min.Z - 0.08f)
+                    {
+                        passZ[passZ.Count - 1] = new ColBox
+                        {
+                            Min = new Vec3(prev.Min.X, prev.Min.Y, Math.Min(prev.Min.Z, b.Min.Z)),
+                            Max = new Vec3(prev.Max.X, prev.Max.Y, Math.Max(prev.Max.Z, b.Max.Z)),
+                            MatIdx = prev.MatIdx
+                        };
+                        continue;
+                    }
+                }
+                passZ.Add(b);
+            }
+            return passZ;
         }
 
         private static int BuildBspRec(MeshBuildResult res, List<int> indices, int depth)
